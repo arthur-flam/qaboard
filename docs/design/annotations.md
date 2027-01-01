@@ -123,7 +123,7 @@ can be smaller too: it's converted the same way, and refused when it isn't shape
   images on their side (6, 8): regions would be saved in other pixels than those browsers show. Others are downloaded whole.
 - **The web app converts** rectangles drawn on a preview to the input's pixels (`to_input_pixels`), and never takes the
   preview's frame for the input's: without the input's size it doesn't draw or move on a preview, doesn't place
-  annotations that don't say their size, and says why (`annotation_frame` in `useAnnotationEditor.js`). A preview of
+  annotations that don't say their size, and says why (`annotation_frame` in `useShownFile.js`). A preview of
   another shape than the input (a rotated photo's old cached thumbnail) is refused the same way. The panel states the
   frame: *In the input's pixels, 4000×3000: shown on its 1024×768 preview, scaled*.
 - **The server refuses** a box (or a crop's region) sent with another size than the one it recorded

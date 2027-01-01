@@ -45,11 +45,11 @@ const three = [
   annotation(3, { labels: ['overheating'], label: 'overheating', region: { type: 'lines', first_line: 12, last_line: 13, quote: 'too hot\nstop' }, input: note }),
 ];
 const summary = {
-  total: 3, inputs: 2, to_annotate: 8, annotated: 2, sets: [truth], labels: [{ label: 'car', count: 1, inputs: 1 }, { label: 'overheating', count: 1, inputs: 1 }], labels_total: 2, unlabeled: 1,
+  total: 3, inputs: 2, coverage: { annotated: 2, of: 8, all_inputs: 8, kinds: [] }, unlisted: { count: 0, missing_files: 0 }, sets: [truth], labels: [{ label: 'car', count: 1, inputs: 1 }, { label: 'overheating', count: 1, inputs: 1 }], labels_total: 2, unlabeled: 1,
   types: [{ type: 'bbox', count: 1 }, { type: 'point', count: 1 }, { type: 'lines', count: 1 }], people: [{ user: { id: 1, user_name: 'alice', full_name: 'Alice A' }, count: 2 }, { user: bob, count: 1 }],
-  weeks: [['2026-01-05', 0], ['2026-01-12', 2], ['2026-01-19', 1], ['2026-01-26', 1]], last_at: '2026-01-27T10:00:00Z',
+  weeks: [{ week: '2026-01-05', count: 0 }, { week: '2026-01-12', count: 2 }, { week: '2026-01-19', count: 1 }, { week: '2026-01-26', count: 1 }], last_at: '2026-01-27T10:00:00Z',
 };
-const nothing = { ...summary, total: 0, inputs: 0, annotated: 0, sets: [], labels: [], labels_total: 0, unlabeled: 0, types: [], people: [], weeks: [] };
+const nothing = { ...summary, total: 0, inputs: 0, coverage: { ...summary.coverage, annotated: 0 }, sets: [], labels: [], labels_total: 0, unlabeled: 0, types: [], people: [], weeks: [] };
 
 const renderPage = (search = '', overrides = {}, user = alice, options = {}) => {
   const served = {
@@ -87,7 +87,7 @@ test('what there is, and where its numbers lead', async () => {
 });
 
 test('a chart of weeks only when several have something', async () => {
-  renderPage('', { '/api/v1/annotations/summary': { ...summary, weeks: [['2026-01-19', 0], ['2026-01-26', 3]], last_at: new Date(Date.now() - 2 * 3600 * 1000 - 5000).toISOString() } });
+  renderPage('', { '/api/v1/annotations/summary': { ...summary, weeks: [{ week: '2026-01-19', count: 0 }, { week: '2026-01-26', count: 3 }], last_at: new Date(Date.now() - 2 * 3600 * 1000 - 5000).toISOString() } });
   expect(await screen.findByText('last one 2 hours ago')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /^Jan 26/ })).not.toBeInTheDocument();
 });
@@ -355,10 +355,10 @@ test('nobody disagrees: nothing to filter by', async () => {
 
 describe('what is left to annotate', () => {
   const next = { ...note, id: 12, public_id: 'nextnextnextnext', path: 'logs/b.log' };
-  const texts = { ...summary, to_annotate: 13, annotated: 6, all_inputs: 41, kinds: ['text'] };
+  const texts = { ...summary, coverage: { annotated: 6, of: 13, all_inputs: 41, kinds: ['text'] } };
   test('in a set of texts, texts: or everything', async () => {
     const calls = renderPage(`?set=${truth.public_id}`, {
-      '/api/v1/annotations/summary': url => [200, url.includes('coverage=all') ? { ...texts, to_annotate: 41, kinds: [] } : texts], '/api/v1/inputs?': { inputs: [next], total: 7 },
+      '/api/v1/annotations/summary': url => [200, url.includes('coverage=all') ? { ...texts, coverage: { annotated: 6, of: 41, all_inputs: 41, kinds: [] } } : texts], '/api/v1/inputs?': { inputs: [next], total: 7 },
     });
     expect(await screen.findByRole('link', { name: '6 of 13 texts annotated' })).toHaveAttribute('href', `/p/inputs?annotation_set=${truth.public_id}&kind=text`);
     fireEvent.click(screen.getByRole('button', { name: 'Count all 41 inputs' }));
@@ -375,7 +375,7 @@ describe('what is left to annotate', () => {
   });
   test('in a collection, its inputs, on its page', async () => {
     renderPage(`?set=${truth.public_id}&collection=nightnightnightn`, {
-      '/api/v1/annotations/summary': { ...summary, to_annotate: 10, annotated: 9, all_inputs: 10, kinds: [] }, '/api/v1/collections/nightnightnightn/inputs': { inputs: [next], total: 1 },
+      '/api/v1/annotations/summary': { ...summary, coverage: { annotated: 9, of: 10, all_inputs: 10, kinds: [] } }, '/api/v1/collections/nightnightnightn/inputs': { inputs: [next], total: 1 },
     });
     const there = `/p/collections/nightnightnightn?annotation_set=${truth.public_id}`;
     expect(await screen.findByRole('link', { name: '9 of 10 inputs of the collection annotated' })).toHaveAttribute('href', there);
@@ -385,7 +385,7 @@ describe('what is left to annotate', () => {
     expect(params().get('input')).toBe('logs/b.log');
   });
   test('annotated inputs that are not counted are said', async () => {
-    renderPage('', { '/api/v1/annotations/summary': { ...summary, annotated: 1, unlisted: { count: 1, missing: 1 } } });
+    renderPage('', { '/api/v1/annotations/summary': { ...summary, unlisted: { count: 1, missing_files: 1 } } });
     expect(await screen.findByText('and 1 whose file is missing')).toBeInTheDocument();
   });
 });
@@ -599,8 +599,8 @@ describe('sets that have nothing yet', () => {
       if (options?.method === 'POST') known.push(empty);
       return [200, options?.method === 'POST' ? empty : { sets: known, can_create: true }];
     },
-      '/api/v1/annotations?': url => [200, url.includes('set=') ? { annotations: [], sets: [], total: 0 } : { annotations: three, sets: [truth], total: 3 }],
-      '/api/v1/annotations/summary': url => [200, url.includes('set=') ? { ...nothing, sets: [truth] } : summary] });
+      '/api/v1/annotations?': url => [200, url.includes('sets=') ? { annotations: [], sets: [], total: 0 } : { annotations: three, sets: [truth], total: 3 }],
+      '/api/v1/annotations/summary': url => [200, url.includes('sets=') ? { ...nothing, sets: [truth] } : summary] });
     fireEvent.click(await screen.findByRole('button', { name: 'New set…' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New set of annotations' }));
     fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'alice/coins' } });

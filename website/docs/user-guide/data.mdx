@@ -83,7 +83,7 @@ def run(context):
     return measure(denoise(image))    # yours. It gives metrics, like {"noise": 1.2}
 ```
 
-To score against all that's marked on the input, read the list `context.annotations`, and for what's said of the whole input, [`context.input_labels`](/docs/annotations-in-batches#whole-inputs). In a training or a notebook, ask for the regions:
+To score against all that's marked on the input, read the list `context.annotations`, and for what's said of the whole input, [`context.whole_input_annotations`](/docs/annotations-in-batches#whole-inputs). In a training or a notebook, ask for the regions:
 
 ```python
 import qaboard

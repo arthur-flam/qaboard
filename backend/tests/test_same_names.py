@@ -48,10 +48,6 @@ def test_inputs():
 
 
 def test_regions():
-  from backend.inputs import collections, annotations
-  same(annotations.REGION_TYPES, 'region_types')
-  same(annotations.REGION_KEYS, 'region_types')
-  same(collections.REGION_KEYS, 'region_types')
   spec = (BACKEND / 'openapi.yaml').read_text()
   schemas = [re.search(rf"^    {name}:\n(.*?)\n\n", spec, re.S | re.M)[1] for name in ('BoxRegion', 'OutlineRegion', 'PointRegion', 'IntervalRegion', 'LinesRegion')]
   same([re.search(r"        type: \{type: string, enum: \[(\w+)\]", schema)[1] for schema in schemas], 'region_types')

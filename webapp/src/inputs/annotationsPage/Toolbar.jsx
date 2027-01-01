@@ -16,7 +16,7 @@ const HowTheyShow = ({ view, filters, has_drawn, write }) => <>
   <label className={styles.choose}><span className={Classes.TEXT_MUTED}>Sort</span><HTMLSelect value={view.sort} onChange={event => write({ sort: event.target.value })} options={Object.entries(sorts).map(([value, label]) => ({ value, label }))}/></label>
   <HTMLSelect aria-label="Group" value={view.group} onChange={event => write({ group: event.target.value })} options={Object.entries(groupings).filter(([value]) => value || !filters.disagree).map(([value, label]) => ({ value, label }))}/>
   <SegmentedControl size="small" aria-label="Size of the tiles" value={view.tiles} onValueChange={tiles => write({ tiles }, { replace: true })} options={[{ value: 's', label: 'S' }, { value: 'm', label: 'M' }, { value: 'l', label: 'L' }]}/>
-  {has_drawn && <Switch role="switch" aria-checked={view.whole} checked={view.whole} label="Whole image" title="Each region in all of its image, instead of cut out of it" style={{ margin: 0 }} onChange={() => write({ whole: view.whole ? '' : '1' }, { replace: true })}/>}
+  {has_drawn && <Switch role="switch" aria-checked={view.uncropped} checked={view.uncropped} label="Whole image" title="Each region in all of its image, instead of cut out of it" style={{ margin: 0 }} onChange={() => write({ uncropped: view.uncropped ? '' : '1' }, { replace: true })}/>}
 </>;
 
 // `has_drawn`: some regions are cut out of an image. `children`: before the rest, on phones

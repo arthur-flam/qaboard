@@ -13,6 +13,12 @@ import { InputViewer } from '../InputViewer';
 import { annotations_badge } from '../page';
 
 const monaco = vi.hoisted(() => ({ editor: null, decorations: [] }));
+// `decorations`: those of all the collections
+const collection = vi.hoisted(() => monaco => {
+  let own = [];
+  const set = list => { monaco.decorations = [...monaco.decorations.filter(one => !own.includes(one)), ...list]; own = list; };
+  return { set, clear: () => set([]) };
+});
 vi.mock('../../components/MonacoEditor', () => ({
   preloadMonaco: () => {},
   default: function Monaco({ value, editorDidMount }) {
@@ -25,7 +31,7 @@ vi.mock('../../components/MonacoEditor', () => ({
         heard({ source, selection: { ...selection, selectionStartLineNumber: selection.startLineNumber, isEmpty: () => selection.startLineNumber === selection.endLineNumber && selection.startColumn === selection.endColumn } });
       };
       monaco.editor = {
-        createDecorationsCollection: () => ({ set: list => { monaco.decorations = list; }, clear: () => {} }),
+        createDecorationsCollection: () => collection(monaco),
         getScrollTop: () => 0, setScrollTop: () => {}, getContentHeight: () => 400, getTopForLineNumber: line => line * 20, getLayoutInfo: () => ({ height: 400, contentLeft: 60 }),
         onDidScrollChange: nothing, onDidLayoutChange: nothing, onDidContentSizeChange: nothing, onMouseDown: nothing, onMouseUp: nothing, onMouseMove: nothing, onMouseLeave: nothing,
         onDidChangeCursorSelection: listener => { heard = listener; return nothing(); },
@@ -445,5 +451,24 @@ describe('whose labels the keys have', () => {
     cleanup();
     await open([log], {}, undefined, { sets: [sounds, tickets], sets_here: [], last: [made(6, 'a.wav')] });
     expect(await screen.findByRole('combobox', { name: 'Save in' })).toHaveDisplayValue('alice/annotations');
+  });
+
+  test('the one they wrote in last is for other files: said, with the one that fits, until they choose', async () => {
+    const sounds = { ...mine, id: 6, name: 'audio/events' }, tickets = { ...mine, id: 7, name: 'tickets' };
+    const made = (set_id, path) => ({ id: set_id, set_id, input_id: 1, input: { id: 1, path }, region: null, labels: ['x'], version: 1 });
+    usePrefsStore.setState({ annotationDrawInto: { p: '6' } });
+    await open([log], {}, undefined, { sets: [sounds, tickets], sets_here: [], last: [made(6, 'a.wav'), made(7, 'b.log')] });
+    const save_in = await screen.findByRole('combobox', { name: 'Save in' });
+    expect(save_in).toHaveDisplayValue('audio/events');
+    expect(screen.getByText(/only you edit it/)).toBeInTheDocument();
+    const said = await screen.findByText(/nothing of yours is in it on this kind of file/);
+    expect(said).toHaveTextContent('You wrote in audio/events last, on sounds');
+    fireEvent.click(within(said).getByRole('button', { name: 'Save in tickets' }));
+    expect(save_in).toHaveDisplayValue('tickets');
+    expect(screen.queryByText(/nothing of yours/)).toBe(null);
+    // chosen: it's theirs for this too
+    fireEvent.change(save_in, { target: { value: '6' } });
+    expect(save_in).toHaveDisplayValue('audio/events');
+    expect(screen.queryByText(/nothing of yours/)).toBe(null);
   });
 });

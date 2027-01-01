@@ -13,10 +13,10 @@ from typing import Optional, Tuple, List, NamedTuple, Iterable, Dict
 from urllib.parse import quote, urlencode
 
 import yaml
-from qaboard.matching import MAX_POINTS, MAX_TIME
-from qaboard.text_lines import MAX_QUOTE
+from qaboard.regions import place_of
 
 from ..access.policy import prefixes, is_valid_project_id
+from . import regions
 from .metadata_sync import numeric_sql
 
 
@@ -88,174 +88,21 @@ def clean_text(value, max_length: int, name: str) -> str:
 # A member of a version: an input's integer id, and the region of it the member is about (a crop), or None
 Member = Tuple[int, Optional[dict]]
 
-# A region's keys: `type` (like annotations': annotations.REGION_TYPES), x, y, w, h in the input's pixels (as shown: EXIF orientation applied), the input's size they're in,
-# an interval's start and end in seconds (its box is optional), an outline's points (its box is around them), the lines of a text, and `annotation`, what it came from: {id, labels, description, color, attributes, set, project, version},
-# as it was when the member was saved. Clients send its `id` (integer or public). The server writes the rest once it checked that the user sees it
+# The region of a member has what its type has (qaboard/regions.py), in the input's pixels as shown (EXIF orientation applied), and `annotation`, what it came from: {id, labels, description, color,
+# attributes, set, project, version}, as it was when the member was saved. Clients send its `id` (integer or public). The server writes the rest once it checked that the user sees it
 # (api/collections.py check_regions). Versions are frozen: clients that send members back send it all, only its id is read
-REGION_COORDINATES = ('x', 'y', 'w', 'h')
-REGION_TIMES = ('start', 'end')
-REGION_LINES = ('first_line', 'last_line')
-REGION_SIZE = ('image_width', 'image_height')
-# What says which region it is: two regions with the same are the same one (region_key). Not the image's size, nor the `quote` of lines
-REGION_PLACE = (*REGION_COORDINATES, *REGION_TIMES, 'points', *REGION_LINES)
-REGION_KEYS = {
-  'bbox': ('type', *REGION_COORDINATES, *REGION_SIZE, 'annotation'),
-  'polygon': ('type', 'points', *REGION_COORDINATES, *REGION_SIZE, 'annotation'),
-  'point': ('type', 'x', 'y', *REGION_SIZE, 'annotation'),
-  'interval': ('type', *REGION_TIMES, *REGION_COORDINATES, *REGION_SIZE, 'annotation'),
-  'lines': ('type', *REGION_LINES, 'quote', 'annotation'),
-}
-MAX_COORDINATE = 1_000_000
-MIN_POINTS = 3
-MAX_LINE = 1_000_000_000
-
-
-def clean_times(value: dict, current: Optional[dict] = None, where: str = '', error=CollectionError) -> dict:
-  """An interval's {start, end}, in seconds, 0 <= start < end, kept to the microsecond: those sent, else those of `current`"""
-  times = {}
-  for key in REGION_TIMES:
-    item = value.get(key)
-    if item is None:
-      if current is None:
-        raise error(f"`{where}{key}` is required: an interval has a start and an end, in seconds from the start of the file", reason='invalid_region')
-      item = current[key]
-    # not NaN either: it's between no numbers
-    if isinstance(item, bool) or not isinstance(item, (int, float)) or not 0 <= item <= MAX_TIME:
-      raise error(f"`{where}{key}` must be a number of seconds from 0 to {MAX_TIME:,}", reason='invalid_region')
-    # always floats (+ 0.0: not -0.0 either): the same interval is always written the same way
-    times[key] = round(float(item), 6) + 0.0
-  if times['start'] >= times['end']:
-    raise error(f"`{where}end` must be after `{where}start`: {times['start']:g} to {times['end']:g} s is empty", reason='invalid_region')
-  return times
-
-
-def clean_pixels(item, key: str, where: str = '', error=CollectionError):
-  """
-  x, y, w or h: a number of pixels, w and h > 0, kept to 1/100th: boxes of datasets (COCO...) and of models aren't on whole pixels.
-  Always written the same way: 12, never 12.0
-  """
-  # not NaN either: it's between no numbers
-  if isinstance(item, bool) or not isinstance(item, (int, float)) or not 0 <= item <= MAX_COORDINATE:
-    raise error(f"`{where}{key}` must be a number of the input's pixels from 0 to {MAX_COORDINATE:,}", reason='invalid_region')
-  pixels: float = round(float(item), 2)
-  if key in ('w', 'h') and not pixels:
-    raise error(f"`{where}{key}` must be more than 0", reason='invalid_region')
-  return int(pixels) if pixels == int(pixels) else pixels
-
-
-def clean_outline(value: dict, where: str = '', error=CollectionError) -> dict:
-  """
-  An outline's {points, x, y, w, h}: its points kept like a box's numbers, and the whole pixels around them, which we compute whatever was
-  sent: code that crops a box (image[y:y+h, x:x+w]) crops an outline. Tools often close an outline with its first point again: it's left out,
-  the same outline is written the same way
-  """
-  points = value.get('points')
-  if not isinstance(points, list) or not all(isinstance(point, list) and len(point) == 2 for point in points):
-    raise error(f"`{where}points` must be a list of points, [[x, y], ...], in the input's pixels", reason='invalid_region')
-  # before reading each
-  if len(points) > MAX_POINTS + 1:
-    raise error(f"An outline has at most {MAX_POINTS:,} points: {len(points):,} were sent", reason='invalid_region')
-  cleaned = [[clean_pixels(point[i], f"points[{index}][{i}]", where, error) for i in (0, 1)] for index, point in enumerate(points)]
-  if len(cleaned) > 1 and cleaned[0] == cleaned[-1]:
-    cleaned.pop()
-  if not MIN_POINTS <= len(cleaned) <= MAX_POINTS:
-    raise error(f"An outline has {MIN_POINTS} to {MAX_POINTS:,} points: this one has {len(cleaned):,}", reason='invalid_region')
-  xs, ys = [x for x, _ in cleaned], [y for _, y in cleaned]
-  if min(xs) == max(xs) or min(ys) == max(ys):
-    raise error("This outline has no area: its points are on a line", reason='invalid_region')
-  x, y = math.floor(min(xs)), math.floor(min(ys))
-  return {'points': cleaned, 'x': x, 'y': y, 'w': math.ceil(max(xs)) - x, 'h': math.ceil(max(ys)) - y}
-
-
-def clean_lines(value: dict, current: Optional[dict] = None, where: str = '', error=CollectionError) -> dict:
-  """
-  {first_line, last_line, quote?} of a text, from 1, both included: those sent, else those of `current`. `quote`: the start of these lines when they
-  were marked. When only the lines change, it was other lines': it goes
-  """
-  lines: dict = {}
-  for key in REGION_LINES:
-    item = value.get(key)
-    if item is None:
-      if current is None:
-        raise error(f"`{where}{key}` is required: the first and last lines, from 1", reason='invalid_region')
-      item = current[key]
-    if isinstance(item, float) and item.is_integer():
-      item = int(item)
-    if isinstance(item, bool) or not isinstance(item, int) or not 1 <= item <= MAX_LINE:
-      raise error(f"`{where}{key}` must be a line's number, from 1 to {MAX_LINE:,}", reason='invalid_region')
-    lines[key] = item
-  if lines['first_line'] > lines['last_line']:
-    raise error(f"`{where}last_line` can't be before `{where}first_line`: {lines['first_line']:,} to {lines['last_line']:,}", reason='invalid_region')
-  quote = value.get('quote')
-  if 'quote' not in value and current is not None and all(lines[key] == current[key] for key in REGION_LINES):
-    quote = current.get('quote')
-  if quote is not None and not isinstance(quote, str):
-    raise error(f"`{where}quote` must be text: the start of these lines", reason='invalid_region')
-  # it only helps people: what PostgreSQL can't keep is dropped (null characters, half of an emoji that a client cut), and what's too long
-  quote = (quote or '')[:MAX_QUOTE].replace('\x00', '').encode('utf-8', 'ignore').decode()
-  return {**lines, 'quote': quote} if quote.strip() else lines
-
-
-def coordinates_of(kind: str, value: dict) -> Tuple[str, ...]:
-  """Which of x, y, w, h a region of this type must say: an interval all of them or none, an outline's come from its points"""
-  if kind == 'point':
-    return ('x', 'y')
-  return REGION_COORDINATES if kind == 'bbox' or (kind == 'interval' and any(value.get(key) is not None for key in REGION_COORDINATES)) else ()
-
-
-def goes_out(region: dict, width: float, height: float) -> bool:
-  """Whether a box, an outline or a point goes out of an image of this size. Each number is rounded: their sum can be 1/100th more"""
-  return round(region['x'] + region.get('w', 0) - width, 2) > 0.01 or round(region['y'] + region.get('h', 0) - height, 2) > 0.01
-
 
 def clean_region(value, where: str = 'region') -> Optional[dict]:
   """
-  A member's region: {x, y, w, h} (w, h > 0) and optionally image_width, image_height (both: x + w and
-  y + h within them), an outline's {points}, a point's {x, y}, an interval's {start, end}, whose box is optional, or a text's {first_line, last_line};
-  and annotation ({id}: what it came from). None for none. Raises CollectionError.
+  A member's region (regions.clean_region), and annotation ({id}: what it came from). None for none. Raises CollectionError.
   """
   from ..public_ids import parse_ref
   if value is None:
     return None
-  if not isinstance(value, dict):
-    raise CollectionError(f"`{where}` must be {{x, y, w, h}} in the input's pixels, or an interval's {{type, start, end}} in seconds", reason='invalid_region')
-  from .annotations import REGION_TYPES
-  kind = value.get('type') or 'bbox'
-  if kind not in REGION_TYPES:
-    raise CollectionError(f"`{where}.type` is one of: {', '.join(REGION_TYPES)}", reason='unknown_region_type')
-  keys = REGION_KEYS[kind]
-  unknown = [str(k) for k in value if k not in keys]
-  if unknown:
-    raise CollectionError(f"`{where}` has unknown keys: {', '.join(unknown[:5])}. A region of type {kind} has {', '.join(keys)}", reason='invalid_region')
-  region: dict = {'type': kind}
-  if kind == 'interval':
-    region.update(clean_times(value, where=f"{where}."))
-  elif kind == 'polygon':
-    region.update(clean_outline(value, f"{where}."))
-  elif kind == 'lines':
-    region.update(clean_lines(value, where=f"{where}."))
-  coordinates = coordinates_of(kind, value)
-  # (without a place in the picture there's no size to say)
-  for key in (*coordinates, *REGION_SIZE) if coordinates or 'x' in region else ():
-    item = value.get(key)
-    if item is None:
-      if key in coordinates:
-        raise CollectionError(f"`{where}.{key}` is required: {', '.join(coordinates)} in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}", reason='invalid_region')
-      continue
-    if key in coordinates:
-      region[key] = clean_pixels(item, key, f"{where}.")
-      continue
-    if isinstance(item, float) and item.is_integer():
-      item = int(item)
-    if isinstance(item, bool) or not isinstance(item, int) or not 1 <= item <= MAX_COORDINATE:
-      raise CollectionError(f"`{where}.{key}` must be an integer from 1 to {MAX_COORDINATE:,}", reason='invalid_region')
-    region[key] = item
-  if ('image_width' in region) != ('image_height' in region):
-    raise CollectionError(f"`{where}`: send both image_width and image_height, or neither", reason='invalid_region')
-  if 'image_width' in region and goes_out(region, region['image_width'], region['image_height']):
-    raise CollectionError(f"`{where}` goes out of the image ({region['image_width']}x{region['image_height']})", reason='invalid_region')
-  if value.get('annotation') is not None:
-    ref = value['annotation'].get('id') if isinstance(value['annotation'], dict) else None
+  said = value.get('annotation') if isinstance(value, dict) else None
+  region = regions.clean_region({key: item for key, item in value.items() if key != 'annotation'} if isinstance(value, dict) else value, where=where, error=CollectionError)
+  if said is not None:
+    ref = said.get('id') if isinstance(said, dict) else None
     parsed = parse_ref(ref) if ref is not None and not isinstance(ref, bool) else None
     if parsed is None:
       raise CollectionError(f"`{where}.annotation` must be {{id}}, an annotation's", reason='invalid_region')
@@ -270,10 +117,9 @@ def annotation_id(region: Optional[dict]):
 
 def region_key(region: Optional[dict]) -> Optional[tuple]:
   """
-  What makes two regions of an input the same member: REGION_PLACE (the web app's member_key in
-  src/inputs/api.js), not where they came from nor the size they were sent with
+  What makes two regions of an input the same member (the web app's member_key in src/inputs/api.js), not where they came from nor the size they were sent with
   """
-  return None if region is None else tuple(tuple(map(tuple, region['points'])) if k == 'points' and region.get(k) else region.get(k) for k in REGION_PLACE)
+  return None if region is None else place_of(region)
 
 
 def clean_members(value) -> List[Member]:
@@ -369,6 +215,8 @@ def clean_new_inputs(value) -> List[dict]:
       raise CollectionError(f"{where}.metadata must be a mapping", reason='invalid_inputs')
     if metadata and len(json.dumps(metadata, default=str)) > MAX_INPUT_METADATA:
       raise CollectionError(f"{where}.metadata is too big: at most {MAX_INPUT_METADATA:,} characters of JSON", status=413, reason='invalid_inputs')
+    if is_unreadable([database, path, metadata]):
+      raise CollectionError(f"{where} has a character that no path nor metadata has", reason='invalid_inputs')
     key = (database, path)
     if key in seen:
       continue
@@ -509,7 +357,6 @@ MAX_METADATA_TEXT = 200
 
 def clean_range(key: str, bounds: dict) -> dict:
   """{"min": 200, "max": 800} => {"min": 200, "max": 800}, a bound None when left out"""
-  import math
   if not bounds or set(bounds) - {'min', 'max'}:
     raise CollectionError(f'The range of `{key}` is {{"min": number, "max": number}}, either can be left out')
   cleaned = {}
@@ -878,11 +725,13 @@ def user_of(row, prefix: str = 'created_by_') -> Optional[dict]:
   return {'id': row[f'{prefix}id'], 'public_id': row.get(f'{prefix}public_id'), 'user_name': row.get(f'{prefix}user_name'), 'full_name': row.get(f'{prefix}full_name')}
 
 
-def serialize_cover(row, project_id: str) -> dict:
-  """A member that stands for its collection in lists: what its tile needs of the input, without its metadata, and its region"""
-  shown = ('id', 'public_id', 'database', 'path', 'name', 'folder', 'full_path', 'file_missing_since', 'thumbnail_url', 'url', 'image_width', 'image_height')
-  cover = serialize_input(row, project_id)
-  return {"input": {key: cover[key] for key in shown}, "region": row.get('region')}
+BRIEF = ('id', 'public_id', 'database', 'path', 'name', 'folder', 'full_path', 'file_missing_since', 'thumbnail_url', 'url', 'image_width', 'image_height')
+
+
+def serialize_brief(row, project_id: str) -> dict:
+  """What an input is and how to show it, where it comes with something else (a region, a collection): without its metadata, its dates nor its runs, that weren't read"""
+  answer = serialize_input(row, project_id)
+  return {key: answer[key] for key in BRIEF}
 
 
 def serialize_collection(row, project_id: Optional[str] = None, favorite: bool = False, pins: Iterable[dict] = (),

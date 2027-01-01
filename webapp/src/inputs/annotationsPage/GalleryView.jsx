@@ -154,7 +154,7 @@ export const GalleryView = ({ project, query }) => {
         </Chips>}
         {paged.isPending || count > 0
           ? <Gallery
-              key={`${view.group}`} grid_ref={grid} project={project} items={items} count={paged.isPending ? 24 : count} loadMore={loadMore} set_of={set_of} is_deleted={is_deleted} group={view.group} size={view.tiles} whole={view.whole}
+              key={`${view.group}`} grid_ref={grid} project={project} items={items} count={paged.isPending ? 24 : count} loadMore={loadMore} set_of={set_of} is_deleted={is_deleted} group={view.group} size={view.tiles} whole={view.uncropped}
               selection={selection} onSelectionChange={setSelection} onSelectAll={select.selectAll} one_set={filters.sets.length === 1} onOpen={viewing.open} onOnly={onOnly} onHover={onHover} viewed={viewing.viewed} busy={paged.isPlaceholderData}
             />
           : is_empty_set ? <NonIdealState

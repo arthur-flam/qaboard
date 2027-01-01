@@ -123,6 +123,11 @@ READS = {
   'create_annotation_set': "anyone who reads the project makes sets of annotations: annotations are shared like the inputs",
   'import_annotations': "the same, with their annotations",
 }
+# they refuse parameters that they don't know (400, `unknown_parameter`): what they're sent, of what the others get
+STRICT = {
+  'browse_annotations': {'project'}, 'summarize_annotations': {'project'}, 'collection_summary': {'project'}, 'collection_batches': {'project'},
+  'compare_collection_versions': {'project'}, 'find_annotations': {'project', 'inputs'}, 'find_inputs': {'project', 'inputs'},
+}
 # the project's owners' (or the objects' creator's), and admins'
 OWNED = {
   'create_service_account', 'get_service_account', 'update_service_account', 'delete_service_account',
@@ -327,6 +332,8 @@ def request_for(rule, kind: str, values: dict, project: str, folder: str, commit
     # the secret run's
     query["path"] = 'inputs/secret-input.txt'
     query.pop("database")
+  if (known := STRICT.get(rule.endpoint)) is not None:
+    query, body = ({key: value for key, value in sent.items() if key in known} for sent in (query, body))
   return url, query, body
 
 
@@ -499,7 +506,7 @@ def test_every_route_refuses_who_has_no_role(world, app, make_client, setting, s
   if after != before:
     problems.append(f"the walk changed what the project holds: {before} -> {after}")
   # a new route is "project" by default: it must refuse. The table's entries must exist
-  stale = sorted((set(PUBLIC) | set(SELF) | set(READS) | OWNED | ADMIN_ENDPOINTS | set(SKIPPED)) - endpoints)
+  stale = sorted((set(PUBLIC) | set(SELF) | set(READS) | set(STRICT) | OWNED | ADMIN_ENDPOINTS | set(SKIPPED)) - endpoints)
   assert not stale, f"The tables name endpoints that don't exist: {stale}"
   assert calls > 700, calls
   assert not problems, f"{len(problems)} problems:\n" + "\n".join(problems)

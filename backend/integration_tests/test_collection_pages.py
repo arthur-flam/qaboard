@@ -85,19 +85,18 @@ def test_batches_that_ran_on_it(world, collection, monkeypatch):  # noqa: F811
   # nor does it hide the last run here (bug: "never run")
   assert get(alice, '?project=optics/denoise&covers=4')['collections'][0]['last_run'] == {'at': '2026-01-02T00:00:00Z'}
   found = get(alice, f'/{id}/batches')
-  assert [(b['project'], b['label'], b['message'], b['runs'], b['versions'], b['at']) for b in found['batches']] == [('optics/denoise', 'nightly', 'Less noise', 1, [2], '2026-01-02T00:00:00Z')]
+  assert [(b['project'], b['label'], b['message'], b['runs'], b['versions'], b['last_run_at']) for b in found['batches']] == [('optics/denoise', 'nightly', 'Less noise', 1, [2], '2026-01-02T00:00:00Z')]
   assert not differences('CollectionBatch', found['batches'][0])
-  # a page at a time, by either id
+  # a page at a time
   run('optics/denoise', id, 1)
   page = get(alice, f'/{id}/batches?limit=1')
   last = page['batches'][0]
-  assert (page['next'], last['versions']) == (last['public_id'], [1])
+  assert last['versions'] == [1] and [b['versions'] for b in get(alice, f"/{id}/batches?limit=1&before={page['next']}")['batches']] == [[2]]
   for before in (last['id'], last['public_id']):
-    assert [b['versions'] for b in get(alice, f'/{id}/batches?limit=1&before={before}')['batches']] == [[2]]
-  # with api.hide_integer_ids: by its public id only
+    get(alice, f'/{id}/batches?before={before}', 400)
+  # with api.hide_integer_ids
   monkeypatch.setattr('backend.integer_ids.hidden', lambda: True)
-  hidden = get(alice, f'/{id}/batches?limit=1')
-  assert hidden['batches'][0]['id'] == hidden['next'] == last['public_id']
+  assert get(alice, f'/{id}/batches?limit=1')['batches'][0]['id'] == last['public_id']
 
 
 def test_going_back_changes_something(world, collection):  # noqa: F811

@@ -42,9 +42,10 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **"Compare with flat" when it's already the reference** leads nowhere. [S, behaviour]
 - **Without a mouse, no box on a video**: *Add region* is only on images. The times (`I` `O`) and a box's fields work with the keyboard. [S, behaviour]
 - **A phone's video whose size was recorded sideways** keeps it in `GET /inputs/<id>/annotations` until its thumbnail is made again or a box doesn't fit it (`size_for`), a box saved with it cannot be moved in the web app (which does not send the size, that the API takes), and goes in a collection only once it's moved. [S, behaviour]
-- **A region can be made twice when a proxy gives up on a request the server is still working on** (504): the editor asks what's there before it sends it again, and it isn't there yet. A
-  key made by the browser, unique on the server (a column of `annotations`), would settle it. Seen with a simulated server only. [S, API]
-- **A part of a sound or lines of a text opened from a collection**, changed since they were saved, don't show as they were: only images do (`opened_region` in `webapp/src/inputs/useAnnotationEditor.js`). [S, behaviour]
+- **A region can be made twice when a proxy gives up on a request the server is still working on** (504): the editor asks what's there before it sends it again, and it isn't there yet. Or
+  when its answer got lost, and someone else moved or relabeled it before we ask: it doesn't look like ours anymore. A
+  key made by the browser, unique on the server (a column of `annotations`), would settle both. Seen with a simulated server only. [S, API]
+- **A part of a sound or lines of a text opened from a collection**, changed since they were saved, don't show as they were: only images do (`webapp/src/inputs/useOpenedRegion.js`). [S, behaviour]
 
 ### Python and `qa`
 - **Renaming a set in *batches.yaml* too** makes other runs than those with its old name (`input_annotations` has the names as written): the reference has to run again. Keeping the old name in YAML doesn't. [S, behaviour]
@@ -54,6 +55,9 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **`start_run(item)` doesn't say when the code never crops**, as `qa batch` does: code may crop from `item.region`, which it can't see. [S, behaviour]
 - **`qa --json batch` and `qa mcp` don't say which runs never read their region** (`region_not_read`): an agent sees "passed". [S, API]
 - **`start_run(input="/abs/path")` and `qa batch /abs/path` register the input under `/`**, unlike `qaboard.inputs.add()`. The database is part of a run's identity: warn first. [S, behaviour]
+
+### API
+- **The Annotations page's address and the API name some filters differently**: `set` and `sets`, `unlabeled=1` and an empty `label=`, `group` and `group_by`; the Inputs page has `annotation_set`. Links that exist have to keep working. [S, no change]
 
 ## To decide
 
@@ -67,6 +71,8 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Someone who can open an input but not a project** can learn the names of its sets, their authors, and the project's when a run used a set restricted to it (`data.annotations`). Accepted for
   on-premise servers, whose people read the same storage. For servers where they don't: hide them like `made_from` hides runs (`backend/inputs/lineage.py`), or share by namespace like
   `inputs.shared_by`. [S, behaviour]
+- **Someone else signs in, in another tab, while people mark**: until this tab asks who is signed in, what they do is saved as the other person. The browser would send who it thinks is signed in with
+  each change, and the server refuse it when it isn't them: for annotations only, or for every endpoint that changes something? [S, API]
 
 ### From results to marking
 - **Drawing on the results' pages.** Today a link opens the input's page (*Annotate this input*), on purpose: ask people who review results first. Look too at the tools that teams already have: some
@@ -114,9 +120,13 @@ inputs and collections in general are in [inputs.md](inputs.md).
   `image.info['qaboard_size']`.
 - **Annotations of a deleted input go with it**. Regions of a collection keep the input, and the public id of an annotation that may be gone.
 - **Undo and redo are for the input shown**, and forgotten when the viewer closes. Ticked regions are forgotten when the page is reloaded.
-- **The Annotations page on a million annotations** (100,000 inputs, one set, PostgreSQL 16 on a laptop's 4 cores): the first page takes 0.4 s, nearly all to count them, and the next ones 0.1 s. Another order, or groups,
-  reads them all for each page: 1.4 s by input, 2 s by size, 1.8 s by label, 2 s grouped by input; a label or a search 0.6 to 1.1 s. The counts of the filters take 2.5 s, then 0.03 s while nothing changes. Before
-  `ix_annotations_live_set_id_created_at` and `cells_sql`: 3.5 s a page, up to 9 s, and 7 to 10 s for the counts. To do better, keep the counts per set, input and label in a table that each change updates, and
-  page by the last one seen rather than by offset.
+- **The Annotations page on a million annotations** (200,000 inputs, 100 sets, a project that sees 820,000 of them; PostgreSQL 16, 4 cores shared with other work): the first page takes 0.7 s, mostly to count them, and the
+  next ones 0.2 s. Another order, or groups, reads them all for each page: 1.4 s by input or label, 2.3 s by size, 1.7 to 2 s grouped; a label, a search or a collection 0.6 to 1.6 s. The counts of the filters take 8 s
+  (5 s for a set of 150,000), then nothing while nothing changes, 5 minutes at most. A project that sees only 3,000 of them still pays for the others, in the sets it shares: 0.4 s, 0.9 s at most, and 2 s. To do better, keep the counts per set, input and label in a table
+  that each change updates, and page by the last one seen rather than by offset.
+  Tried, and not kept: not grouping what is alike in `cells_sql` (up to 40% faster when labels are all different, 2 to 4 times slower for detections imported by the hundred on each image), and looking for the inputs seen with a hashed `IN`
+  rather than a join in `found_sql` (with a `work_mem` of 16 MB, most pages got slower, those filtered by a label or a type 2 to 3 times).
+- **A collection of 50,000 inputs filtered by an annotation's label**: its summary takes 6 to 8 s, 2 to 3.5 s without that filter.
+- **The collections' versions people see are given to PostgreSQL as an array** (`who_looks`, `inputs/annotation_catalog.py`). Before PostgreSQL 14 it's read from start to end for each member compared: with thousands of collections it could be slow. Not measured.
 - **Changing many annotations at once** (labels, copies, deletes of those selected) is a request each, about 50 ms: 1,000, the most that can be selected, take near a minute, without a progress bar.
 - **Of a UTF-16 text over 5 MB, only the start shows**, and only its lines can be marked.

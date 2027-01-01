@@ -23,6 +23,7 @@ const Batch = ({ batch, project, latest }) => {
   const name = experiment_of(batch.label);
   // runs of a script outside a git repository have a placeholder commit, without a branch
   const outside_git = is_placeholder_commit(batch.commit);
+  const who = batch.user_name ?? batch.committer_name;
   const message = commit_message({ id: batch.commit, message: batch.message });
   return <li>
     <Link to={results_path(batch)} className={styles.batch} title={outside_git ? message : `${message}\n${batch.commit.slice(0, 10)}${batch.branch ? ` on ${batch.branch}` : ''}`}>
@@ -34,8 +35,8 @@ const Batch = ({ batch, project, latest }) => {
         {batch.failed > 0 && <Tag minimal round intent={Intent.DANGER}>{batch.failed} failed</Tag>}
       </span>
       {message && <span className={styles.line}>{message}</span>}
-      <span className={`${styles.line} ${Classes.TEXT_MUTED}`} title={full_date(batch.at)}>
-        {plural_number(batch.runs, 'run')} · {relative(batch.at)}{batch.user && ` by ${batch.user}`}{batch.project !== project && ` · ${batch.project}`}
+      <span className={`${styles.line} ${Classes.TEXT_MUTED}`} title={full_date(batch.last_run_at)}>
+        {plural_number(batch.runs, 'run')} · {relative(batch.last_run_at)}{who && ` by ${who}`}{batch.project !== project && ` · ${batch.project}`}
       </span>
       {batch.branch && !outside_git && <span className={`${styles.line} ${Classes.TEXT_MUTED}`}><Icon icon="git-branch" size={11}/> {batch.branch}</span>}
     </Link>
@@ -65,7 +66,7 @@ const NotRunYet = ({ version, batches, more, onRun }) => {
     <Icon icon="issue" size={14}/>
     <span>
       <strong>{more ? `None of the last ${batches.length} ran on @${version}.` : `@${version} has not run yet.`}</strong>{' '}
-      Last: @{Math.max(...last.versions.map(Number))}, {relative(last.at)}. <Word onClick={onRun}>How to run on it</Word>
+      Last: @{Math.max(...last.versions.map(Number))}, {relative(last.last_run_at)}. <Word onClick={onRun}>How to run on it</Word>
     </span>
   </p>;
 };

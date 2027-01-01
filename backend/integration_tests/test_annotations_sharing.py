@@ -149,6 +149,9 @@ def test_outlines_points_lines_and_whole_inputs(world):
 
   find = lambda **asked: [a['region'] and a['region']['type'] for a in alice.post('/api/v1/annotations/find', json={**project, **asked}).get_json()['annotations']]
   assert (find(), find(whole_inputs=True)) == (['polygon', 'point', 'lines'], ['polygon', 'point', 'lines', None])
+  left_out = lambda **asked: alice.post('/api/v1/annotations/find', json={**project, **asked}).get_json()['whole_inputs_left_out']
+  file = lambda name: [{"database": "/data", "path": name}]
+  assert [left_out(), left_out(whole_inputs=True), left_out(labels=['sharp']), left_out(labels=['none']), left_out(inputs=file('x.png')), left_out(inputs=file('y.png'))] == [1, 0, 1, 0, 1, 0]
 
 
 def test_a_collections_regions_follow_their_annotations(world):
@@ -195,6 +198,17 @@ def test_the_name_of_an_archived_set(world):
   for visibility in ('everyone', 'project', 'personal', 'project', 'everyone'):
     switched = alice.patch(f"{sets}/{taken['public_id']}", json={"visibility": visibility, "project": "optics/denoise"})
     assert (switched.status_code, switched.get_json().get('visibility')) == (200, visibility)
+
+
+def test_a_set_that_only_says_it_exists(world):
+  """A set that everyone sees, without annotations on a project's inputs: nobody there learns its name from a filter"""
+  alice, bob = world['alice'], world['bob']
+  made = alice.post('/api/v1/annotation-sets', json={"project": "optics/denoise", "name": "secret/launch"}).get_json()
+  assert alice.post(f"/api/v1/inputs/{world['y.png']}/annotations", json={"project": "optics/denoise", "set": made['id'], "region": REGION}).status_code == 201
+  for ref in ('secret/launch', 'Secret/Launch', made['id'], made['public_id']):
+    for url in ('/api/v1/inputs?annotation_set', '/api/v1/annotations?sets', '/api/v1/annotations/summary?sets'):
+      answers = [client.get(f'{url}={ref}&project={project}') for client, project in ((alice, 'optics/denoise'), (bob, 'mobile/night'))]
+      assert [a.status_code for a in answers] == [200, 404] and answers[1].get_json()['reason'] == 'annotation_set_not_found', (url, ref)
 
 
 def test_import(world):
@@ -244,6 +258,9 @@ def test_an_import_with_a_mistake_loses_nothing(world):
     return [answer[k] for k in ('added', 'updated', 'deleted', 'unchanged', 'kept')], len(answer['refused'])
   shown = lambda: [a['labels'] for a in alice.get(f'/api/v1/inputs/{x}/annotations?project=optics/denoise').get_json()['annotations']]
   assert send({"region": None, "labels": ["good"]}) == ([1, 0, 0, 0, 0], 0)
+  # a list of regions only: what's said of the whole input stays
+  regions = alice.post('/api/v1/annotations/import', json={**project, "set": "review/x", "inputs": [{"input": x, "annotations": [], "whole_input": False}]}).get_json()
+  assert (regions['deleted'], regions['whole_inputs_kept']) == (0, 1) and shown() == [['good']]
   # its region forgotten
   assert send({"labels": ["good"]}) == ([0, 0, 0, 0, 1], 1) and shown() == [['good']]
   assert send() == ([0, 0, 1, 0, 0], 0) and shown() == []
@@ -279,6 +296,10 @@ def test_files_that_arent_there(world):
   assert find('a.txt', 'typo.txt') == {"inputs": [{"id": None, "public_id": None, "database": str(folder), "path": path} for path in ('a.txt', 'typo.txt')], "known": 0}
   answer = add('a.txt', 'typo.txt')
   assert answer['added'] == 2 and ([i.get('not_found', False) for i in answer['inputs']] == [False, True]), answer
+  assert answer['not_checked'] == 0
+  # what the database refuses in a path
+  for path in ('a\x00.txt', '\ud800.txt'):
+    assert [client.post(url, json={"project": "optics/denoise", "inputs": [{"database": str(folder), "path": path}]}).status_code for client, url in ((root, '/api/v1/inputs'), (alice, '/api/v1/inputs/find'))] == [400, 400]
   # it can't tell in the folders it doesn't read
   other = root.post('/api/v1/inputs', json={"project": "optics/denoise", "inputs": [{"database": "/not/here", "path": "a.txt"}]}).get_json()
   assert other['added'] == 1 and 'not_found' not in other['inputs'][0]

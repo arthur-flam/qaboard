@@ -64,7 +64,8 @@ class FakeServer:
     if (method, path) == ('POST', 'inputs'):
       return self.add_inputs(json)
     if (method, path) == ('POST', 'inputs/find'):
-      return self.find_inputs(json)
+      # before this endpoint, GET /inputs/<id> answered
+      return response(405, None) if self.old else self.find_inputs(json)
     if (method, path) == ('POST', 'annotations/find'):
       return self.find_annotations(**json)
     if (method, path) == ('GET', 'inputs'):
@@ -123,7 +124,7 @@ class FakeServer:
 
   def import_annotations(self, body):
     """Like the server (backend/api/input_annotations.py import_annotations): what each input has is replaced. Refuses those with a negative x"""
-    done = dict.fromkeys(('added', 'updated', 'deleted', 'unchanged', 'kept'), 0)
+    done = dict.fromkeys(('added', 'updated', 'deleted', 'unchanged', 'kept', 'whole_inputs_kept'), 0)
     refused, created = [], body['set'] not in self.imported
     saved = self.imported.setdefault(body['set'], {})
     for of_input in body['inputs']:
@@ -135,6 +136,10 @@ class FakeServer:
           continue
         now[key] = annotation
         done['added' if key not in before else 'unchanged' if before[key] == annotation else 'updated'] += 1
+      if not of_input.get('whole_input', True):
+        kept = {key: annotation for key, annotation in before.items() if annotation['region'] is None}
+        now.update(kept)
+        done['whole_inputs_kept'] += len(kept)
       done['deleted'] += len(set(before) - set(now))
       saved[of_input['input']] = now
     return response(200, {"set": {"id": 1, "name": body['set']}, "created": created, **done, "refused": refused})
@@ -147,13 +152,14 @@ class FakeServer:
     asked = None if inputs is None else {f"{i['database']}/{i['path']}".replace('//', '/') for i in inputs}
     found = sorted((f for f in self.annotations if f['set_id'] in chosen and (asked is None or path_of[f['input_id']] in asked) and (whole_inputs or f['region'])
                     and (labels is None or set(f['labels']) & set(labels))), key=lambda f: (path_of[f['input_id']], f['id']))
+    left_out = 0 if whole_inputs else sum(f['set_id'] in chosen and not f['region'] for f in self.annotations)
     start = 0 if after is None else [f['public_id'] for f in found].index(after) + 1
     page = found[start:start + limit]
     return response(200, {
       "annotations": page, "sets": [s for s in chosen.values() if s['id'] in {f['set_id'] for f in page}],
       "inputs": [{**{k: i[k] for k in ('id', 'database', 'path')}, "metadata": i['data'].get('metadata')} for i in self.inputs if i['id'] in {f['input_id'] for f in page}],
       "missing": [name for name in sets or [] if not any(fnmatch(s['name'], name) for s in current)],
-      "next": page[-1]['public_id'] if len(found) > start + limit else None,
+      "next": page[-1]['public_id'] if len(found) > start + limit else None, "whole_inputs_left_out": left_out if after is None else None,
     })
 
 
@@ -213,7 +219,11 @@ class TestSaveAnnotations(DataTestCase):
   def test_nothing_to_save(self):
     before = list(self.server.inputs)
     saved = self.save({"/mnt/data/typo.raw": []})
-    self.assertEqual((str(saved), self.sent(), self.server.inputs, saved.not_found), ("labels/cars: nothing to save", [], before, []))
+    self.assertEqual((str(saved), self.sent(), self.server.inputs, saved.not_found, saved.unknown),
+                     ("labels/cars: nothing to save, QA-Board does not know 1 of the inputs, e.g. /mnt/data/typo.raw", [], before, [], ["/mnt/data/typo.raw"]))
+    # an older server can't say which files it knows: `qa` added them
+    self.server.old = True
+    self.assertEqual((self.save({"/mnt/data/typo.raw": []}).unknown, len(self.sent()), len(self.server.inputs)), ([], 1, len(before) + 1))
 
   def test_files_the_server_does_not_find(self):
     with mock.patch('click.secho') as echo:
@@ -320,6 +330,20 @@ class TestSaveAnnotations(DataTestCase):
     with self.assertRaisesRegex(CollectionError, "was drawn in labels/cars, not imported"):
       self.save({"/mnt/data/a.raw": [found]})
 
+  def test_what_find_left_out_is_not_deleted(self):
+    """Bug: saving the regions that find() gave, in their set, deleted what it says of whole inputs"""
+    image = "/mnt/data/a.raw"
+    self.save({image: [{"id": 1, "x": 1, "y": 2, "w": 3, "h": 4, "label": "car"}, {"id": 2, "region": None, "label": "blurry"}]})
+    found = {"id": "uri77krxte74puod", "external_id": "1", "set": "labels/cars", "set_id": "abcdefghijklmnop", "version": 3, "labels": ["bus"], "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}}
+    whole = {**found, "external_id": "2", "labels": ["blurry"], "region": None}
+    with mock.patch('click.secho') as said:
+      saved = self.save({image: [found], "/mnt/data/night/b.raw": [{"x": 1, "y": 2}]})
+    self.assertEqual((saved.updated, saved.deleted, saved.whole_inputs_kept, str(saved)), (1, 0, 1, "labels/cars: 1 added, 1 updated, 1 about whole inputs kept"))
+    self.assertIn("1 annotation about whole inputs of labels/cars stays as it is", said.call_args.args[0])
+    self.assertEqual([i.get('whole_input') for i in self.sent()[-1]['inputs']], [False, None])
+    # with what it says of the whole input, or from a script's own list, or when one says so: it's all there is
+    self.assertEqual([self.save({image: given}, **options).deleted for given, options in (([found, whole], {}), ([found], {"whole_inputs": True}), ([whole], {}), ([], {}))], [0, 1, 1, 1])
+
   def test_what_pandas_and_numpy_give(self):
     from qaboard.input_collections import CollectionError
     class Number:  # like numpy's
@@ -349,7 +373,9 @@ class TestSaveAnnotations(DataTestCase):
                         ({"x": 1, "y": 2, "w": nan, "h": nan, "start": nan, "end": nan, "points": None}, {"type": "bbox", "x": 1, "y": 2}),
                         ({**box, "start": 1, "end": nan}, {"type": "interval", **box, "start": 1}), ({**box, "first_line": nan, "last_line": 3}, {"type": "lines", **box, "last_line": 3}),
                         # nothing is there: not said to be about the whole input
-                        ({"x": nan, "y": nan, "w": nan, "h": nan}, "no region"), ({"start": nan, "end": nan}, "no region"), ({"region": nan}, "no region"), ({}, "no region"),
+                        ({"x": nan, "y": nan, "w": nan, "h": nan}, "no region"), ({"start": nan, "end": nan}, "no region"), ({"region": nan, "x": nan}, "no region"), ({}, "no region"),
+                        # (the only column about regions: None was written there, tables read it as NaN)
+                        ({"region": nan}, None),
                         ({"region": {"start": nan, "end": nan}}, {"type": "bbox"}), ({"region": {}}, {"type": "bbox"}),
                         # nothing is missing
                         ({**box, "start": nan, "end": nan}, {"type": "bbox", **box}), ({"region": {**box, "start": nan, "end": nan}}, {"type": "bbox", **box}), ({**box, "points": None}, {"type": "bbox", **box}),
@@ -571,7 +597,9 @@ class TestAnnotations(DataTestCase):
     import qaboard
     self.server.annotations = [{**self.server.annotations[0], "region": None}]
     # scripts that read regions don't meet any, unless they ask
-    self.assertEqual(list(qaboard.annotations.find("dana/missed", project=PROJECT)), [])
+    with mock.patch('click.secho') as said:
+      self.assertEqual(list(qaboard.annotations.find("dana/missed", project=PROJECT)), [])
+    self.assertEqual([call.args[0] for call in said.call_args_list], [f"qaboard: 1 annotation about whole inputs of {PROJECT} left out: find(..., whole_inputs=True) gives it too, with `region` None"])
     found, = qaboard.annotations.find("dana/missed", project=PROJECT, whole_inputs=True)
     self.assertEqual((found.region, found.annotation['region'], found.annotation['labels']), (None, None, ['car', 'dark']))
 

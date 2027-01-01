@@ -83,9 +83,9 @@ const Harness = ({ input }) => {
   useEffect(() => { editor.current = state; });
   return <AnnotationsPanel editor={state}/>;
 };
-const renderPanel = (answers = server(), input = the_input) => {
+const renderPanel = (answers = server(), input = the_input, user = alice) => {
   const calls = stubApi(answers);
-  const view = renderWithProviders(<Harness input={input}/>, { user: alice, siteConfig: {} });
+  const view = renderWithProviders(<Harness input={input}/>, { user, siteConfig: {} });
   return { calls, ...view };
 };
 const sent = (calls, method) => calls.filter(c => c.method === method);
@@ -675,6 +675,12 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(sent(calls, 'POST').slice(2).map(({ body }) => [body.set, body.region.x])).toEqual([[2, 10], [2, 50]]));
   });
 
+  test('signed out: a button to sign in, no set to save in', async () => {
+    renderPanel(undefined, undefined, { is_logged: false });
+    expect(await screen.findByRole('button', { name: 'Sign in to annotate' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Save in' })).toBe(null);
+  });
+
   test('the first box needs no set: it goes to one of theirs, seen by everyone, and the panel says it', async () => {
     let made = false;
     const { calls } = renderPanel(server({
@@ -686,7 +692,7 @@ describe('the Annotations panel', () => {
     expect(await screen.findByRole('combobox', { name: 'Save in' })).toHaveDisplayValue('alice/annotations');
     expect(screen.getByRole('button', { name: 'Everyone who can open the input sees it. Only you edit it.' })).toBeInTheDocument();
     expect(screen.getByTitle('Your first annotation makes this set')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Draw/ }));
+    act(() => { editor.current.viewer.onDrawingChange(true); });
     expect(editor.current.drawing).toBe(true);
     // two, before the server answered
     act(() => { editor.current.viewer.onRegionCreate({ x: 10, y: 10, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });

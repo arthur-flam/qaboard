@@ -2161,7 +2161,7 @@ paths:
         counted for the first page only (`offset=0`) and are `null` on the next ones, unless `facets=1`.
         With `fields=id`, answers instead the ids of every input that matches, in the list's order (`limit`, `offset`
         and `facets` are ignored): up to 50,000, the most a collection's version holds. When more match, `too_many`
-        is true and `ids` is empty: narrow the filters.
+        is true and `ids` is empty: narrow the filters. Parameters that aren't here are ignored.
       parameters:
         - $ref: "#/components/parameters/project"
         - {name: q, in: query, description: "Words the input's full path contains, all of them, case-insensitively.", schema: {type: string, maxLength: 500}}
@@ -2173,7 +2173,7 @@ paths:
         - {name: live, in: query, description: "`1` (default): hides the inputs whose runs were all deleted (inputs added without runs stay). `0`: all.", schema: {type: string, enum: ["0", "1"], default: "1"}}
         - {name: missing, in: query, description: "The inputs whose file the server found missing (`file_missing_since`): `hide` them (default), `show` them, or `only` them.", schema: {type: string, enum: [hide, show, only], default: hide}}
         - {name: unreachable, in: query, description: "The inputs not on the server: in no folder it reads (storage, data folders), or in a folder it found unmounted. Those in the caller's home folder (`QABOARD_HOME_FOLDERS`) never are. `show` them (default: scripts may run where the files are), `hide` them (the web app), or `only` them.", schema: {type: string, enum: [show, hide, only], default: show}}
-        - {name: kind, in: query, description: "Only these kinds of files, from their names, comma-separated: `image`, `video`, `audio`, `text`, `folder` (no extension) or `other`.", schema: {type: string}, example: "text,audio"}
+        - {name: kind, in: query, description: "Only these kinds of files, from their names, `a,b`: `image`, `video`, `audio`, `text`, `folder` (no extension) or `other`. Or repeat it.", schema: {type: string}, example: "text,audio"}
         - {name: origin, in: query, description: "`runs`: only the inputs made from runs (runs' files exported as a collection: a lineage edge to a run).", schema: {type: string, enum: [runs]}}
         - {name: recorded, in: query, description: "Only the inputs recorded on these days, both included: `2025-03-01..2025-03-31`, `2025-03-01..` (since), `..2025-03-31` (until) or `2025-03-01`. The recording date (`recorded_at`) comes from the metadata, or what the camera wrote in the image (EXIF). For inputs without one: when their file was created (`file_created_at`), else their first run in the project (`first_run_at`), in the time zone `tz`.", schema: {type: string}, example: "2025-03-01..2025-03-31"}
         - {name: modified, in: query, description: "Like `recorded`, for when the file was last modified (`file_modified_at`), in the time zone `tz`; inputs without the date are left out.", schema: {type: string}}
@@ -2183,8 +2183,8 @@ paths:
         - {name: ask, in: query, description: "Smart search, on servers with an embeddings service (`smart_search` in `/config`): the inputs that match the other filters, ranked by how well they show this text (`a cyclist in the rain`), the most similar first, those indexed only (see `smart`). `sort` is ignored. 409 `smart_search_off` without a service, 503 `smart_search_unavailable` when it doesn't answer.", schema: {type: string, maxLength: 300}}
         - {name: similar, in: query, description: "Smart search, like `ask`: ranked by how much they look like this input (its id). 409 `not_indexed` while it has no embedding.", schema: {type: string}}
         - {name: fields, in: query, description: "`id`: only the ids of every input that matches, not a page (see above). `regions`: the regions annotated on every input that matches, in the set (`annotation_set`) and with the label (`label`) filtered by: to save them as a collection.", schema: {type: string, enum: [id, regions]}}
-        - {name: annotation_set, in: query, description: "Only the inputs with annotations (boxes) in this set (integer or public id; one you see from the project, archived or not).", schema: {type: string}}
-        - {name: label, in: query, description: "Only the inputs with annotations that have this label (in `annotation_set`, else in the sets you see).", schema: {type: string, maxLength: 100}}
+        - {name: annotation_set, in: query, description: "Only the inputs with annotations in this set: one you see from the project, archived or not, by its name or its id. `404` (`annotation_set_not_found`) for another.", schema: {type: string}}
+        - {name: label, in: query, description: "Only the inputs with annotations that have this label (in `annotation_set`, else in the sets you see). One label: of several, the first is read.", schema: {type: string, maxLength: 100}}
         - {name: has_annotations, in: query, description: "`1`: only the inputs with annotations (in `annotation_set`, else in the sets you see).", schema: {type: string, enum: ["0", "1"], default: "0"}}
         - {name: without_annotations, in: query, description: "`1`: only the inputs without annotations (in `annotation_set`, else in the sets you see; with `label`, without any with this label): what is left to annotate.", schema: {type: string, enum: ["0", "1"], default: "0"}}
         - $ref: "#/components/parameters/pageLimit"
@@ -2252,6 +2252,9 @@ paths:
                     items: {type: object, properties: {label: {type: string}, count: {type: integer}}}
                   limit: {type: integer}
                   offset: {type: integer}
+                  matched: {type: array, items: {type: string, enum: [only, exclude]}, description: "Which of `only` and `exclude` were applied: servers made before them ignore them, and don't answer this."}
+                  smart_search: {type: boolean, description: "Whether the project has smart search (`ask`, `similar`)."}
+                  stale: {type: boolean, description: "With the counts: whether they can be some minutes old, while the server counts again."}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -2303,6 +2306,7 @@ paths:
                         not_found: {type: boolean, description: "Only there when it's true: the server looked for the file of this new input and it isn't there, e.g. its path is mistyped. It's added anyway. The server can't tell for files it doesn't see, or that you can't read."}
                   added: {type: integer}
                   known: {type: integer, description: How many the project already had.}
+                  not_checked: {type: integer, description: "How many new ones the server had no time to look for (it stops after some seconds): without `not_found`, they may still not be there."}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -2655,7 +2659,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/inputId"
         - $ref: "#/components/parameters/project"
-        - {name: sets, in: query, description: "Only the annotations of these sets (integer or public ids), e.g. `1,2`.", schema: {type: string}}
+        - {name: sets, in: query, description: "Only the annotations of these sets: names or ids, `a,b` or repeated. An id without any set has no annotations, a name without one is `404` (`annotation_set_not_found`).", schema: {type: array, maxItems: 200, items: {type: string}}}
       responses:
         "200":
           description: >-
@@ -2925,6 +2929,7 @@ paths:
                     type: object
                     required: [input, annotations]
                     properties:
+                      whole_input: {type: boolean, default: true, description: "`false`: this list only has regions, like `POST /annotations/find` gives them without `whole_inputs`. What an earlier import said of the whole input then stays. By default it's deleted when it isn't there."}
                       input: {type: [integer, string], description: "Its id. `POST /inputs` registers files, and answers the ids of those there already."}
                       annotations:
                         type: array
@@ -2953,6 +2958,7 @@ paths:
                   deleted: {type: integer}
                   unchanged: {type: integer}
                   kept: {type: integer, description: "Left as they were: people changed or deleted them since they were imported, or one that is refused may be them."}
+                  whole_inputs_kept: {type: integer, description: "Annotations about whole inputs left as they were: those of inputs sent with `whole_input: false`."}
                   kept_annotations:
                     type: array
                     description: The first 100 of them.
@@ -2989,20 +2995,20 @@ paths:
       operationId: browseAnnotations
       summary: List a project's annotations
       description: >-
-        The annotations of the project's inputs, filtered, by pages: what the web app's Annotations page shows. For scripts, `POST /annotations/find`
-        takes sets by name, and gives them all.
+        The annotations of the project's inputs, filtered, by pages: what the web app's Annotations page shows. Scripts that want them all, patterns of sets, or sets as they
+        were at a date use `POST /annotations/find`. `400` (`unknown_parameter`) for a parameter that isn't here: a mistyped filter would answer everything.
       parameters:
         - $ref: "#/components/parameters/project"
-        - {name: set, in: query, description: "Only those of these sets: names or ids (integer or public), comma-separated. A name comes first when it looks like an id. By default the sets that the project lists, but the archived: those only when they're named here. `404` (`annotation_set_not_found`) for one that you don't see.", schema: {type: string}}
-        - {name: label, in: query, description: "Only those with one of these labels: repeat it. Empty (`label=`): those without any label.", schema: {type: array, maxItems: 200, items: {type: string}}, explode: true}
-        - {name: type, in: query, description: "Only the regions of these types: repeat it. `whole`: about the whole input.", schema: {type: array, items: {type: string, enum: [bbox, polygon, point, interval, lines, whole]}}, explode: true}
-        - {name: by, in: query, description: "Only those that these users made: user names or ids, comma-separated. `none`: made by people whose account was deleted.", schema: {type: string}}
-        - {name: week, in: query, description: "Only those made in the week (UTC, from Monday) of this day.", schema: {type: string, format: date}, example: "2027-01-04"}
-        - {name: q, in: query, description: "Words in the labels, the description, the quote or the input's full path, all of them, case-insensitively.", schema: {type: string, maxLength: 500}}
-        - {name: folder, in: query, description: "Only those on the inputs under this folder, as in `GET /inputs`.", schema: {type: string}}
-        - {name: collection, in: query, description: "Only those on the inputs of the latest version of this collection.", schema: {type: string}}
-        - {name: disagree, in: query, description: "`1`: only what people say of a whole input when others say something else of it, in the same set: `good` and `bad`, or a label and `nothing to mark`.", schema: {type: string, enum: ["0", "1"], default: "0"}}
-        - {name: annotation, in: query, description: "Only this one: its id.", schema: {type: string}}
+        - $ref: "#/components/parameters/browsedSets"
+        - $ref: "#/components/parameters/browsedLabels"
+        - $ref: "#/components/parameters/browsedTypes"
+        - $ref: "#/components/parameters/browsedPeople"
+        - $ref: "#/components/parameters/browsedWeek"
+        - $ref: "#/components/parameters/browsedWords"
+        - $ref: "#/components/parameters/browsedFolder"
+        - $ref: "#/components/parameters/browsedCollection"
+        - $ref: "#/components/parameters/browsedDisagreements"
+        - $ref: "#/components/parameters/browsedAnnotation"
         - {name: sort, in: query, description: "`recent`: the latest made first (default; a change doesn't move them). `oldest`: the first made. `largest`, `smallest`: boxes and outlines by their area, then times by how long they are, then lines. `label`: by their first label. `input`: by the input's full path.", schema: {type: string, enum: [recent, oldest, largest, smallest, label, input], default: recent}}
         - {name: group_by, in: query, description: "Those with the same first label (the most used labels first), set or input follow each other, then `sort`. Each has `group_count`.", schema: {type: string, enum: [label, set, input]}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 60}}
@@ -3023,10 +3029,12 @@ paths:
                         - $ref: "#/components/schemas/Annotation"
                         - type: object
                           properties:
-                            input: {$ref: "#/components/schemas/Input", description: "Without its metadata, runs and dates."}
+                            input: {$ref: "#/components/schemas/BriefInput"}
                             group_count: {type: integer, description: "With `group_by`: how many of those that match are in its group."}
                   sets: {type: array, description: The sets of the page's annotations., items: {$ref: "#/components/schemas/AnnotationSet"}}
                   total: {type: [integer, 'null'], description: "How many match. Null with `total=0`."}
+                  limit: {type: integer}
+                  offset: {type: integer}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -3039,22 +3047,22 @@ paths:
       summary: Count a project's annotations
       description: >-
         How many annotations match, by set, label, type, person and week, and how many of the project's inputs have some. Each list ignores its own filter:
-        with `label=car`, `labels` still counts the others.
+        with `label=car`, `labels` still counts the others. `400` (`unknown_parameter`) for a parameter that isn't here.
       parameters:
         - $ref: "#/components/parameters/project"
-        - {name: set, in: query, description: "Only those of these sets: names or ids (integer or public), comma-separated. A name comes first when it looks like an id. By default the sets that the project lists, but the archived: those only when they're named here. `404` (`annotation_set_not_found`) for one that you don't see.", schema: {type: string}}
-        - {name: label, in: query, description: "Only those with one of these labels: repeat it. Empty (`label=`): those without any label.", schema: {type: array, maxItems: 200, items: {type: string}}, explode: true}
-        - {name: type, in: query, description: "Only the regions of these types: repeat it. `whole`: about the whole input.", schema: {type: array, items: {type: string, enum: [bbox, polygon, point, interval, lines, whole]}}, explode: true}
-        - {name: by, in: query, description: "Only those that these users made: user names or ids, comma-separated. `none`: made by people whose account was deleted.", schema: {type: string}}
-        - {name: week, in: query, description: "Only those made in the week (UTC, from Monday) of this day.", schema: {type: string, format: date}, example: "2027-01-04"}
-        - {name: q, in: query, description: "Words in the labels, the description, the quote or the input's full path, all of them, case-insensitively.", schema: {type: string, maxLength: 500}}
-        - {name: folder, in: query, description: "Only those on the inputs under this folder, as in `GET /inputs`.", schema: {type: string}}
-        - {name: collection, in: query, description: "Only those on the inputs of the latest version of this collection.", schema: {type: string}}
-        - {name: disagree, in: query, description: "`1`: only what people say of a whole input when others say something else of it, in the same set: `good` and `bad`, or a label and `nothing to mark`.", schema: {type: string, enum: ["0", "1"], default: "0"}}
-        - {name: annotation, in: query, description: "Only this one: its id.", schema: {type: string}}
+        - $ref: "#/components/parameters/browsedSets"
+        - $ref: "#/components/parameters/browsedLabels"
+        - $ref: "#/components/parameters/browsedTypes"
+        - $ref: "#/components/parameters/browsedPeople"
+        - $ref: "#/components/parameters/browsedWeek"
+        - $ref: "#/components/parameters/browsedWords"
+        - $ref: "#/components/parameters/browsedFolder"
+        - $ref: "#/components/parameters/browsedCollection"
+        - $ref: "#/components/parameters/browsedDisagreements"
+        - $ref: "#/components/parameters/browsedAnnotation"
         - {name: labels_q, in: query, description: "Only list the labels that contain this text.", schema: {type: string, maxLength: 100}}
         - {name: labels_sort, in: query, description: "`used`: the most used labels first. `rare`: the least.", schema: {type: string, enum: [used, rare], default: used}}
-        - {name: coverage, in: query, description: "`all`: `to_annotate` has the inputs of any kind. By default, with `set`, only the kinds of files that these sets have annotations on.", schema: {type: string, enum: [all]}}
+        - {name: coverage, in: query, description: "`all`: `coverage.of` has the inputs of any kind. By default, with `sets`, only the kinds of files that these sets have annotations on.", schema: {type: string, enum: [all]}}
       responses:
         "200":
           description: The counts.
@@ -3065,14 +3073,18 @@ paths:
                 properties:
                   total: {type: integer, description: The annotations that match.}
                   inputs: {type: integer, description: The inputs they are on.}
-                  to_annotate: {type: integer, description: "What there is to annotate: the project's inputs (under `folder`), as the Inputs page lists them, of the `kinds` below. With `collection`: that collection's inputs."}
-                  annotated: {type: integer, description: "How many of `to_annotate` have annotations in the sets filtered by, whatever the other filters. The others: `GET /inputs?without_annotations=1`, with `kind`, or `GET /collections/{id}/inputs?without_annotations=1`."}
-                  all_inputs: {type: integer, description: "`to_annotate`, of any kind."}
-                  kinds: {type: array, description: "The kinds of files that `to_annotate` is limited to: those that the sets filtered by have annotations on. Empty: not limited.", items: {type: string, enum: [image, video, audio, text, folder, other]}}
+                  coverage:
+                    type: object
+                    description: "How many inputs are annotated, among those there are to annotate. The others: `GET /inputs?without_annotations=1`, with `kind`, or `GET /collections/{id}/inputs?without_annotations=1`."
+                    properties:
+                      annotated: {type: integer, description: "How many of `of` have annotations in the sets filtered by, whatever the other filters."}
+                      of: {type: integer, description: "What there is to annotate: the project's inputs (under `folder`), as the Inputs page lists them, of the `kinds` below. With `collection`: that collection's inputs."}
+                      all_inputs: {type: integer, description: "`of`, of any kind."}
+                      kinds: {type: array, description: "The kinds of files that `of` is limited to: those that the sets filtered by have annotations on. Empty: not limited.", items: {$ref: "#/components/schemas/InputKind"}}
                   unlisted:
                     type: object
-                    description: "Why `inputs` can be more than `annotated`, when sets, a folder or a collection are the only filters: annotated inputs that aren't in `to_annotate`."
-                    properties: {count: {type: integer}, missing: {type: integer, description: "Those whose file the server found missing."}}
+                    description: "Why `inputs` can be more than `coverage.annotated`, when sets, a folder or a collection are the only filters: annotated inputs that aren't in `coverage.of`."
+                    properties: {count: {type: integer}, missing_files: {type: integer, description: "Those whose file the server found missing."}}
                   disagreements:
                     type: object
                     description: "What `disagree=1` keeps of those that match."
@@ -3089,11 +3101,11 @@ paths:
                     items: {type: object, properties: {type: {type: string, enum: [bbox, polygon, point, interval, lines, whole]}, count: {type: integer}}}
                   people:
                     type: array
-                    items: {type: object, properties: {user: {$ref: "#/components/schemas/UserRef"}, count: {type: integer}}}
+                    items: {type: object, properties: {user: {description: "Null: people whose account was deleted.", oneOf: [{$ref: "#/components/schemas/UserRef"}, {type: "null"}]}, count: {type: integer}}}
                   weeks:
                     type: array
-                    description: "The last 26 weeks, each `[its Monday, how many were made]`."
-                    items: {type: array, items: {type: [string, integer]}}
+                    description: "The last 26 weeks, those without any too."
+                    items: {type: object, properties: {week: {type: string, format: date, description: Its Monday.}, count: {type: integer, description: How many were made.}}}
                   last_at: {type: [string, "null"], format: date-time, description: When the last of those that match was made.}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -3108,7 +3120,7 @@ paths:
       description: >-
         The annotations (not deleted) of the sets you choose, with the labels you choose, on some files or on all the inputs the project
         sees. By input (its full path), then as they were made. It changes nothing: it's a POST because `inputs` can be long, and
-        needs the `read` scope only.
+        needs the `read` scope only. `400` (`unknown_parameter`) for a field that isn't here, e.g. `label`.
       requestBody:
         required: true
         content:
@@ -3141,7 +3153,7 @@ paths:
                     properties:
                       database: {type: string, example: /mnt/data}
                       path: {type: string, example: night/0001.raw}
-                whole_inputs: {type: boolean, default: false, description: "Also the annotations about whole inputs, whose `region` is null. Not by default: clients made before them expect a region."}
+                whole_inputs: {type: boolean, default: false, description: "Also the annotations about whole inputs, whose `region` is null. Not by default: clients made before them expect a region. `whole_inputs_left_out` is then how many there are."}
                 after: {type: string, description: "The `next` of the page before, with the same request."}
                 limit: {type: integer, minimum: 1, maximum: 5000, default: 5000, description: Annotations per page.}
       responses:
@@ -3165,6 +3177,7 @@ paths:
                         database: {type: string}
                         path: {type: string}
                         metadata: {type: [object, "null"], additionalProperties: true}
+                  whole_inputs_left_out: {type: [integer, "null"], description: "How many annotations about whole inputs match too, and aren't here as `whole_inputs` isn't true. Null after the first page."}
                   missing: {type: array, items: {type: string}, description: "Those of `sets` that you see no set for, from this project."}
                   renamed: {type: object, additionalProperties: {type: string}, description: "Those of `sets` that are the name a set had, with its name now."}
                   at: {type: string, format: date-time, description: "The server's time: when these annotations were so, unless `sets` have dates. `<set>@<at>` gives them again."}
@@ -3236,7 +3249,7 @@ paths:
     post:
       tags: [Annotations]
       operationId: restoreAnnotation
-      summary: Restore a deleted box
+      summary: Restore a deleted annotation
       parameters:
         - $ref: "#/components/parameters/annotationId"
       requestBody:
@@ -3476,7 +3489,7 @@ paths:
       summary: Say what's in a collection
       description: >-
         What a version has, to read before its list and to filter it: `GET /collections/{collection_id}/inputs` takes the same filters. Each fact is
-        counted without its own filter: with `kind=image`, `kinds` still has the others.
+        counted without its own filter: with `kind=image`, `kinds` still has the others. `400` (`unknown_parameter`) for a parameter that isn't here.
       parameters:
         - $ref: "#/components/parameters/collectionId"
         - $ref: "#/components/parameters/collectionVersion"
@@ -3513,7 +3526,7 @@ paths:
         - $ref: "#/components/parameters/collectionId"
         - $ref: "#/components/parameters/collectionProject"
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 10}}
-        - {name: before, in: query, description: "The `next` of the page before: only the batches from before this one, by its integer or public id.", schema: {type: [integer, string]}}
+        - {name: before, in: query, description: "The `next` of the page before.", schema: {type: string}}
       responses:
         "200":
           description: The batches.
@@ -3523,7 +3536,7 @@ paths:
                 type: object
                 properties:
                   batches: {type: array, items: {$ref: "#/components/schemas/CollectionBatch"}}
-                  next: {type: [integer, string, "null"], description: "The `before` of the next page, null when there are no more. A page can be empty and have one: many batches of other projects ran on the collection."}
+                  next: {type: [string, "null"], description: "The `before` of the next page, as it is: it says nothing by itself. Null when there are no more. A page can be empty and have one: many batches of other projects ran on the collection."}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -9802,6 +9815,60 @@ components:
         oneOf:
           - {type: string, pattern: '^[a-z2-7]{16}$'}
           - {type: integer}
+    browsedSets:
+      name: sets
+      in: query
+      description: >-
+        Only those of these sets: names or ids, `a,b` or repeated. A name comes first when it looks like an id, and is found in other capitals. By default the sets
+        that the project lists, but the archived: those only when they're named here. `404` (`annotation_set_not_found`) for one that you don't see.
+      schema: {type: array, maxItems: 200, items: {type: string}}
+      example: [labels/cars, review/flare]
+    browsedLabels:
+      name: label
+      in: query
+      description: "Only those with one of these labels: repeat it, as labels can have commas. Empty (`label=`): those without any label."
+      schema: {type: array, maxItems: 200, items: {type: string}}
+    browsedTypes:
+      name: type
+      in: query
+      description: "Only the regions of these types, `a,b` or repeated. `whole`: about the whole input."
+      schema: {type: array, items: {type: string, enum: [bbox, polygon, point, interval, lines, whole]}}
+    browsedPeople:
+      name: by
+      in: query
+      description: "Only those that these users made: user names or ids, `a,b` or repeated. `none`: made by people whose account was deleted."
+      schema: {type: array, maxItems: 200, items: {type: string}}
+    browsedWeek:
+      name: week
+      in: query
+      description: Only those made in the week (UTC, from Monday) of this day.
+      schema: {type: string, format: date}
+      example: "2027-01-04"
+    browsedWords:
+      name: q
+      in: query
+      description: Words in the labels, the description, the quote or the input's full path, all of them, case-insensitively.
+      schema: {type: string, maxLength: 500}
+    browsedFolder:
+      name: folder
+      in: query
+      description: Only those on the inputs under this folder, as in `GET /inputs`.
+      schema: {type: string}
+    browsedCollection:
+      name: collection
+      in: query
+      description: "Only those on the inputs of this collection: its name or its id, and `@` a version (`night/hard@2`), by default the latest."
+      schema: {type: string}
+    browsedDisagreements:
+      name: disagree
+      in: query
+      description: "`1`: only what people say of a whole input when others say something else of it, in the same set: `good` and `bad`, or a label and `nothing to mark`."
+      schema: {type: string, enum: ["0", "1"], default: "0"}
+    browsedAnnotation:
+      name: annotation
+      in: query
+      description: "Only this one: its id."
+      schema: {type: string}
     collectionVersion:
       name: version
       in: query
@@ -11189,7 +11256,7 @@ components:
               set_id: {type: integer}
               said:
                 type: array
-                items: {type: object, properties: {by: {oneOf: [{$ref: "#/components/schemas/UserRef"}, {type: "null"}]}, labels: {type: array, items: {type: string}}}}
+                items: {type: object, properties: {user: {description: "Null: someone whose account was deleted.", oneOf: [{$ref: "#/components/schemas/UserRef"}, {type: "null"}]}, labels: {type: array, items: {type: string}}}}
         region:
           description: "In a collection's inputs: the region of the input the member is about (a crop), absent for a whole input."
           allOf: [{$ref: "#/components/schemas/Region"}]
@@ -11264,7 +11331,7 @@ components:
         updated_at: {type: string, format: date-time}
         deleted_at: {type: [string, "null"], format: date-time}
         version: {type: integer, description: "+1 per change: send it with edits."}
-        external_id: {type: [string, "null"], description: "What the file or tool it was imported from calls it (`POST /annotations/import`). Null when it wasn't imported."}
+        external_id: {type: [string, "null"], description: "What the file or tool it was imported from calls it (`POST /annotations/import`), or `auto:` and a hash of what it says when it gave none: import it again with this `id` to change it. Null when it wasn't imported."}
         can_edit: {type: boolean}
 
     RegionOrWhole:
@@ -11272,7 +11339,7 @@ components:
       oneOf: [{type: "null"}, {$ref: "#/components/schemas/AnnotationRegion"}]
 
     AnnotationRegion:
-      description: "What part of the input: a box, an outline or a point of an image, some time of a sound or a video, lines of a text. Skip those whose `type` you don't know: others may come."
+      description: "What part of the input: a box, an outline or a point of an image, some time of a sound or a video, lines of a text. Skip those whose `type` you don't know: others may come. What you send can leave out its `type`, when its fields say it."
       oneOf:
         - $ref: "#/components/schemas/BoxRegion"
         - $ref: "#/components/schemas/OutlineRegion"
@@ -11500,7 +11567,7 @@ components:
           items:
             type: object
             properties:
-              input: {$ref: "#/components/schemas/CoverInput"}
+              input: {$ref: "#/components/schemas/BriefInput"}
               region: {description: "The region of the input it's about, null for the whole input.", oneOf: [{$ref: "#/components/schemas/Region"}, {type: "null"}]}
         last_run:
           description: "With `covers=`: the last batch that ran on it, in the project and its subprojects. Null: none did."
@@ -11512,9 +11579,9 @@ components:
 
     InputKind: {type: string, enum: [image, video, audio, text, folder, other], description: "What a file is, from its name."}
 
-    CoverInput:
+    BriefInput:
       type: object
-      description: What it takes to show an input.
+      description: "What an input is and how to show it, where it comes with something else: an annotation, a region of a collection. The rest: `GET /inputs/{input_id}`."
       properties:
         id: {type: integer}
         public_id: {type: [string, "null"]}
@@ -11578,8 +11645,9 @@ components:
         commit: {type: string}
         branch: {type: [string, "null"]}
         message: {type: string, description: The first line of the commit's message.}
-        user: {type: [string, "null"]}
-        at: {type: [string, "null"], format: date-time, description: When its last results came.}
+        user_name: {type: [string, "null"], description: "Who started it, when they have an account."}
+        committer_name: {type: [string, "null"], description: "Who made the commit, as git says it."}
+        last_run_at: {type: [string, "null"], format: date-time, description: When its last results came.}
         runs: {type: integer, description: "Its runs on the collection (a batch can have others), at most 2,000 are counted."}
         pending: {type: integer}
         failed: {type: integer}
@@ -11589,7 +11657,7 @@ components:
     MemberDifference:
       type: object
       properties:
-        input: {$ref: "#/components/schemas/Input"}
+        input: {$ref: "#/components/schemas/BriefInput"}
         region: {description: "The region of the input, null for the whole input.", oneOf: [{$ref: "#/components/schemas/Region"}, {type: "null"}]}
         was: {description: "Moved or changed: the region as it was in `from`.", allOf: [{$ref: "#/components/schemas/Region"}]}
 

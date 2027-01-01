@@ -15,7 +15,9 @@ import json
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
-from .annotations import AnnotationError, MAX_ANNOTATIONS, REGION_SIZE, clean_method, clean_ref, clean_region, clean_said, require_said
+from qaboard.regions import PLACE
+
+from .annotations import AnnotationError, MAX_ANNOTATIONS, clean_method, clean_ref, clean_region, clean_said, require_said
 
 # per request. One input's annotations are always in one request: as many as an input can have
 MAX_IMPORTED = MAX_ANNOTATIONS
@@ -42,7 +44,7 @@ def clean_external_id(value) -> Optional[str]:
 
 def where(region: dict) -> dict:
   """The region without its input's size, that the server can learn later, nor the text of lines: they're the same lines"""
-  return {key: value for key, value in region.items() if key not in REGION_SIZE and key != 'quote'}
+  return {key: value for key, value in region.items() if key in ('type', *PLACE)}
 
 
 # written as they are: most of what annotations say. An import reads each value of thousands of them, several times
@@ -100,6 +102,8 @@ class Asked:
   refused_ids: Set[str] = field(default_factory=set)
   # one of them has no id: it could be any of those QA-Board has
   refused_without_id: bool = False
+  # whether it also says what there is to say of the whole input. False: only regions, what QA-Board has of the whole of it stays
+  whole_input: bool = True
 
   def refuse(self, external_id: Optional[str], index: int, error: str):
     said = None if external_id is None or external_id.startswith(AUTO) else external_id
@@ -128,6 +132,9 @@ def clean_import(body: dict) -> Tuple[List[Asked], str]:
     if ref in asked:
       raise AnnotationError(f"The input {ref} is there twice: send all its annotations together", reason='invalid_inputs')
     asked[ref] = clean_annotations(ref, item['annotations'])
+    asked[ref].whole_input = item.get('whole_input', True)
+    if not isinstance(asked[ref].whole_input, bool) or (not asked[ref].whole_input and any(values['region'] is None for values in asked[ref].annotations.values())):
+      raise AnnotationError(f"`whole_input` of the input {ref} is true or false: false when none of its annotations is about the whole of it", reason='invalid_inputs')
   return list(asked.values()), clean_method(body.get('method') or 'import')
 
 
@@ -144,7 +151,7 @@ def clean_annotations(ref, items: list) -> Asked:
         raise AnnotationError(f"Unknown keys: {', '.join(unknown[:5])}. Annotations have {', '.join(sorted(SENT))}")
       values = {'labels': [], 'description': '', 'color': None, 'attributes': None, **clean_said(item)}
       if 'region' not in item:
-        raise AnnotationError("`region` is required: null for an annotation about the whole input")
+        raise AnnotationError("`region` is required: null (None in Python) for an annotation about the whole input")
       values['region'] = None if item['region'] is None else clean_region(item['region'])
       require_said(values['region'], values)
     except AnnotationError as e:
@@ -175,6 +182,8 @@ class Plan:
   unchanged: int = 0
   # people changed or deleted them since they were imported, or they may be some that are refused
   kept: List[dict] = field(default_factory=list)
+  # about whole inputs of which the source only says the regions
+  whole_inputs_kept: int = 0
   # (annotation id, what the source calls it now)
   new_ids: List[Tuple[int, str]] = field(default_factory=list)
 
@@ -278,7 +287,10 @@ def plan_import(asked: Dict[int, Asked], imported: List[dict]) -> Plan:
   content = content_once()
   of_inputs: Dict[int, List[dict]] = {input_id: [] for input_id in asked}
   for annotation in imported:
-    of_inputs[annotation['input_id']].append(annotation)
+    if annotation['region'] is not None or asked[annotation['input_id']].whole_input:
+      of_inputs[annotation['input_id']].append(annotation)
+    elif annotation['deleted_at'] is None:
+      plan.whole_inputs_kept += 1
   for input_id, of_input in asked.items():
     paired = {annotation['id']: external_id for annotation, external_id in pair(of_input.annotations, of_inputs[input_id], content)}
     known = set(paired.values())

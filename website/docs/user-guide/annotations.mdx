@@ -28,7 +28,7 @@ to-review:
 ```
 
 You only annotate? Give that name to whoever writes the tests: [test on annotations](/docs/annotations-in-batches) has the rest. New here? [Work with your data](/docs/user-guide/data)
-follows a case from the first region to a test. Only looking at results? Read [See several sets at once](#layers).
+follows a case from the first region to a test.
 
 ## Annotate an input {/* #draw */}
 <Anchor id="edit" />
@@ -47,15 +47,15 @@ On the [Inputs page](/docs/user-guide/inputs-and-collections), under **Data**, c
 1. Press <kbd>R</kbd>, or click **Draw**, and drag on the image. The region is saved as you draw it.
 2. Type its **label** in the field that opens next to it, then <kbd>Enter</kbd>: *cyclist*, *flare*. Commas make several. The field
    suggests the labels of the set: <kbd>Tab</kbd> completes what you typed. <kbd>Enter</kbd> alone uses the last label again.
-3. For regions to review, <kbd>Tab</kbd> then goes to the **description**: why the region is there, and what to look at, e.g. *False colors on the roof:
-   the green tint should be gone*. It shows wherever people point at the region, also on your runs' images.
+3. For regions to review, <kbd>Tab</kbd> then goes to the **description**: what to look at, e.g. *False colors on the roof:
+   the green tint should be gone*. It shows wherever people point at the region.
 4. Draw the next one: drawing stays on, also on the next images, until you press <kbd>R</kbd> or <kbd>Esc</kbd>.
 
 To change a region, click it, then drag it or its handles, or type its `x`, `y`, `w` and `h` in the **Annotations** panel, in the input's pixels.
 Where several overlap, click again to reach the next one. **History**, in the panel, says who changed what, and when.
 
 Everything is saved as you go: the line under the image says what you just did, with **Undo**. If the server can't be reached, keep
-working: the line says how many changes wait, and QA-Board sends them again. Only don't close the page before they're saved. If you sign out meanwhile, QA-Board asks first.
+working: the line says how many changes wait, and QA-Board sends them again. Only don't close the page before they're saved.
 
 ### Outline an object, or point at a pixel {/* #shapes */}
 The menu next to **Draw** picks the tool, and so do these keys. <kbd>R</kbd> then draws with the last one you used.
@@ -76,7 +76,7 @@ for any input.
 
 1. Press <kbd>T</kbd> and type a label, then <kbd>Enter</kbd>.
 2. The keys <kbd>1</kbd> to <kbd>9</kbd> now label the file. Another digit replaces the label, the same one takes it off, and <kbd>Shift</kbd> with a digit adds one. They keep doing it on the
-   next inputs: to rate 200 files, press a digit, then <kbd>Page Down</kbd>. Go as fast as you want: what you type while a file loads is for that file. <kbd>Esc</kbd> gives the keys back to the regions.
+   next inputs: to rate 200 files, press a digit, then <kbd>Page Down</kbd>. <kbd>Esc</kbd> gives the keys back to the regions.
 3. To say more, click **Describe**.
 
 **You looked, and there's nothing?** Press <kbd>N</kbd>, **Nothing to mark**: others then know that the input was checked, not skipped. It's a label like the others,
@@ -122,39 +122,7 @@ Times are in seconds from the start of the file, e.g. `0:12.4–0:15`. Type them
   **Clear**. Then relabel, copy, delete or [collect](#crops) them together. The [Annotations page](#gallery) does it across inputs.
 
 ### All the keys {/* #keys */}
-On macOS, use <kbd>⌘</kbd> for <kbd>Ctrl</kbd>. The line under the input shows those that work at the moment.
-
-| Keys | |
-|---|---|
-| **Everywhere** | |
-| <kbd>R</kbd> | Start, stop drawing. In a text, annotate the lines selected |
-| <kbd>1</kbd> … <kbd>9</kbd> | Label the regions ticked, else the one selected, else the next ones. After <kbd>T</kbd>, label the file. With <kbd>Shift</kbd>, add a label instead of replacing it |
-| <kbd>T</kbd> | Label the whole file, and the next ones |
-| <kbd>N</kbd> | Say there's nothing to mark, or take it back |
-| <kbd>Page Down</kbd>, <kbd>Page Up</kbd> | Next, previous input. On images and texts, <kbd>j</kbd> and <kbd>k</kbd> too |
-| <kbd>Enter</kbd> | Change the label of the region selected |
-| <kbd>Del</kbd> | Delete it |
-| <kbd>f</kbd> | Full screen, and back |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Undo, redo |
-| <kbd>[</kbd> <kbd>]</kbd> | Previous, next region |
-| <kbd>Esc</kbd> | Unselect, then stop drawing, then close the input |
-| **Images** | |
-| <kbd>B</kbd> <kbd>L</kbd> <kbd>X</kbd> | Draw a box, an outline, a point. <kbd>Ctrl</kbd>+drag draws one region at any time |
-| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move the region selected by a pixel, with <kbd>Shift</kbd> by ten. When none of yours is selected, <kbd>←</kbd> <kbd>→</kbd> go to the previous and next images |
-| <kbd>Alt</kbd>+arrows | Resize it |
-| <kbd>,</kbd> <kbd>.</kbd> | Pick a corner of the outline selected: arrows then move it, <kbd>Del</kbd> removes it and picks the next one. <kbd>Esc</kbd> unpicks it: <kbd>Del</kbd> then deletes the outline |
-| <kbd>Ctrl</kbd>+<kbd>D</kbd>, or <kbd>Alt</kbd>+drag | Make a copy |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy it, or those ticked if it's one of them, and paste, also on another input |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | Copy the regions of the previous input |
-| <kbd>z</kbd>, <kbd>o</kbd> | Zoom on the region selected and back, hide the regions |
-| While you draw a box | <kbd>Shift</kbd>: a square, or the same proportions. <kbd>Alt</kbd>: from the center. <kbd>Space</kbd>: move what you're drawing |
-| **Sounds and videos** | |
-| <kbd>I</kbd> <kbd>O</kbd> | Mark the start, the end |
-| <kbd>Space</kbd>, <kbd>Shift</kbd>+<kbd>Space</kbd>, <kbd>L</kbd> | Play, play the region selected once, loop it |
-| <kbd>←</kbd> <kbd>→</kbd> | Go through time, or move the region selected. In a sound, <kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> moves its end |
-| **Texts** | |
-| <kbd>↑</kbd> <kbd>↓</kbd>, with <kbd>Shift</kbd> | Go through the lines, select them |
-| <kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd>, with <kbd>Shift</kbd> | Move the annotation selected, or only its last line |
+They have [their own page](/docs/user-guide/annotation-keys). The line under the input shows those that work at the moment.
 
 <Anchor id="colors" />
 
@@ -189,7 +157,7 @@ When you pick a set that you annotated from a search of the Inputs page, **Conti
 - **Copy to**, to keep some of what others marked in a set of yours. The originals don't change, and each copy says where it's from.
 - **Collection**, to save them as a collection or add them to one, and [run tests on them](#crops).
 
-<kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes your last change to those you selected, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> does it again.
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes your last change.
 
 **To manage the sets**, click **Manage**, next to **Sets**. The table lists yours, then those of others: how many annotations each has, when it changed, and who sees and edits it. For yours, you
 change that there, and rename, describe or archive them. To see how a batch or a script uses one, click it in the list on the left, then **Use it**.
@@ -197,7 +165,8 @@ What it gives to copy keeps the labels you filter by, not your other filters. **
 
 ## Share it, or keep it to your project {/* #sets */}
 Every annotation is in a **set**. In the panel, **Save in** says which one yours go in: the one you chose or used last. At first, it's one of yours that fits the file, or one named after
-you, `alice/annotations`, never someone else's. **New set…** makes one for what you're marking.
+you, `alice/annotations`, never someone else's. **New set…** makes one for what you're marking. When you used the last one for other kinds of files
+only, the panel says so, with a set that fits.
 
 Everyone who can open the input sees your set, and only you edit it. The button next to **Save in** says so: click it to change that.
 
@@ -210,28 +179,20 @@ Everyone who can open the input sees your set, and only you edit it. The button 
 Your annotations are visible to everyone from the start. The [collections](#crops) you save from them are only yours, until you share them.
 :::
 
-- **To show someone a region**, select it and click **Copy link**: the link opens the input with the region selected and in view. If its set is only yours, QA-Board says so, and offers to
-  share it with the project. With nothing selected, **Copy link** above the input gives a link to the input.
+- **To show someone a region**, select it and click **Copy link**: the link opens the input with the region selected and in view. If its set is only yours, QA-Board offers to share it with the project.
 - **In a set you can't edit**, **Copy to** your set makes a copy that you can change, and that says where it comes from. To have a mistake
   fixed, ask the author, whose name is next to the set.
 - **When you restrict a set** that others drew in, QA-Board first says who won't see their regions anymore. Runs and
   collections that used them keep their copy.
-- **When someone archives or closes the set you're drawing in**, your region isn't lost: the message says why it couldn't be saved, and saves it in another set.
 - **When a set is no longer useful**, archive it: its regions don't show anymore, and you can't draw in it. They're kept: **Show archived**, in the [table of sets](#gallery),
   finds it to bring it back. A server admin can edit the sets of someone who left.
 - **To check who changed what** in all the sets, developers and owners read the project's [audit log](/docs/user-guide/project-audit-log).
 
 ### Name sets like folders {/* #namespaces */}
-**A name is for one set on the whole server**, so that `labels/road-users` means the same to everyone, in batches too, and so that you can change who sees a set at any time. When a name is
-taken by a set you don't see, QA-Board only says that it's taken. `Labels/Cars` is taken too when there's `labels/cars`.
-
-**Rename a set when you want**: batches, scripts and imports that use its old name still find it. Nobody else can take that name. You can give it to another of your sets.
-
-**Correct a set when you want too**: a batch that has to keep the annotations of a day [says its date](/docs/annotations-in-batches#annotation-dates), `labels/road-users@2027-09-01`.
-
-Slashes make groups: `noise/flat-areas` and `noise/texture` are both under `noise/`. People then
-[turn on the whole group](#layers) at once, with the sets you add to it later. Start names with a topic or your team, and
-say in the set's description what its regions mark.
+- **A name is for one set on the whole server**, in any capitals: `labels/road-users` means the same to everyone, in batches too. It can be taken by a set you don't see.
+- **Rename a set when you want**: batches, scripts and imports that use its old name still find it.
+- **Correct a set when you want too**: a batch that has to keep the annotations of a day [says its date](/docs/annotations-in-batches#annotation-dates), `labels/road-users@2027-09-01`.
+- **Slashes make groups**, that people [turn on](#layers) at once, with the sets you add to them later. Start names with a topic or your team.
 
 | Name | What's in it |
 |---|---|
@@ -263,8 +224,7 @@ On a run's sounds and videos, **Annotations** in the toolbar shows the sets the 
 
 - **What you tick shows on every image of the page**, thumbnails included, and is remembered for the project: you find the same layers on
   another commit, tomorrow, or on another computer. **Back to the default** forgets your choices.
-- **What you hide is hidden everywhere too**, and the page says it: **Hidden: Boxes of main (12)**, with **Show** to bring it back. An image
-  without boxes, and without that line, is one where nothing was found.
+- **What you hide is hidden everywhere too**, and the page says it: **Hidden: Boxes of main (12)**, with **Show** to bring it back.
 - **Point at a region**, or tap it, to read its label, its layer and its description. Click its label to zoom on it.
 - **In all the layers**, further down the menu, hides a label, or the boxes under a score.
 - <kbd>[</kbd> and <kbd>]</kbd> go from region to region. <kbd>o</kbd> hides the outlines, to see the image under them.

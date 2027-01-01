@@ -228,7 +228,7 @@ test('filtering keeps the panels and their order, and dims what has none (bug: t
 });
 
 test('says when the version shown never ran, and which did last', async () => {
-  const batch = { id: 4, label: '@alice| hard', commit: 'abcdef12', branch: 'main', message: 'm', project: 'p', runs: 3, pending: 0, failed: 0, deleted: 0, versions: [1], user: 'alice', at: new Date(Date.now() - 50 * 60e3).toISOString() };
+  const batch = { id: 4, label: '@alice| hard', commit: 'abcdef12', branch: 'main', message: 'm', project: 'p', runs: 3, pending: 0, failed: 0, deleted: 0, versions: [1], user_name: null, committer_name: 'alice', last_run_at: new Date(Date.now() - 50 * 60e3).toISOString() };
   stub({ 'GET /api/v1/collections/7/batches': { batches: [batch], next: null } });
   render();
   expect(await screen.findByText('@2 has not run yet.')).toBeInTheDocument();
@@ -239,7 +239,7 @@ test('says when the version shown never ran, and which did last', async () => {
 });
 
 test('batches of the project behind many of other projects: a page without any is not "none yet"', async () => {
-  const batch = { id: 'abcdefghijklmnop', label: 'nightly', commit: 'abcdef12', branch: 'main', message: 'm', project: 'p', runs: 3, pending: 0, failed: 0, deleted: 0, versions: [2], at: '2026-11-02T10:00:00Z' };
+  const batch = { id: 'abcdefghijklmnop', label: 'nightly', commit: 'abcdef12', branch: 'main', message: 'm', project: 'p', runs: 3, pending: 0, failed: 0, deleted: 0, versions: [2], last_run_at: '2026-11-02T10:00:00Z' };
   const calls = stub({ 'GET /api/v1/collections/7/batches': url => url.includes('before=ponmlkjihgfedcba') ? { batches: [batch], next: null } : { batches: [], next: 'ponmlkjihgfedcba' } });
   render();
   expect(await screen.findByText(/^None lately from p/)).toBeInTheDocument();

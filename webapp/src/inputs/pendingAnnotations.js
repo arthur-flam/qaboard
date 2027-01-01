@@ -54,14 +54,15 @@ export const annotations_with = (data, pending, input_id, asked) => {
   const added = Object.entries(pending.added).filter(([, entry]) => here(entry));
   // the server has it, and we don't have its answer yet: once is enough
   const making = added.map(([, entry]) => entry.made).filter(made => made?.before);
-  const listed = (data?.annotations ?? []).filter(a => !making.some(made => is_the_one(a, made))).map(a => {
+  // nor of one brought back: a list asked before can have it as it was even before
+  const listed = (data?.annotations ?? []).filter(a => !pending.added[a.id] && !making.some(made => is_the_one(a, made))).map(a => {
     const saved = pending.saved[a.id]?.annotation;
     return saved && saved.version > a.version ? saved : a;
   });
   const known = new Set(listed.map(a => String(a.id)));
   const more = [
     ...Object.entries(pending.saved).filter(([id, entry]) => here(entry) && !known.has(id) && !pending.added[id] && since(entry.at)),
-    ...added.filter(([id]) => !known.has(id)),
+    ...added,
   ].map(([, entry]) => entry.annotation);
   if (more.length === 0 && Object.keys(pending.deleted).length === 0 && Object.keys(pending.changes).length === 0) return listed;
   return [...listed, ...more]
@@ -126,7 +127,7 @@ const make_pending = (queryClient, project, person) => {
   const set = change => store.setState(change);
   const keyOf = id => get().ids[id] ?? id;
   const answer = input_id => queryClient.getQueryData(inputAnnotationsKey(input_id, project));
-  const annotations = input_id => annotations_with(answer(input_id), get(), input_id, answer_asked(input_id, project));
+  const annotations = input_id => annotations_with(answer(input_id), get(), input_id, answer_asked(answer(input_id)));
   const find = (input_id, id) => annotations(input_id).find(a => a.id === keyOf(id));
   // as the server has it: without what's pending
   const latest = (input_id, id) => {
@@ -134,12 +135,19 @@ const make_pending = (queryClient, project, person) => {
     return saved && !(listed?.version > saved.version) ? saved : listed;
   };
   // the list is still as old as the server's answer: who compares it with another list (the gallery) goes by its age
-  const in_cache = (input_id, change) => queryClient.setQueryData(inputAnnotationsKey(input_id, project), data => data ? { ...data, annotations: change(data.annotations) } : data,
+  // Not when someone else signed in since: the cache is theirs
+  const is_signed_in = () => {
+    const now = person_id(signed_in());
+    return !person || now === undefined || String(now) === person;
+  };
+  const in_cache = (input_id, change) => is_signed_in() && queryClient.setQueryData(inputAnnotationsKey(input_id, project), data => data ? { ...data, annotations: change(data.annotations) } : data,
     { updatedAt: queryClient.getQueryState(inputAnnotationsKey(input_id, project))?.dataUpdatedAt });
-  // what the server answered. The cache has it too, for who reads it alone (the runs' viewers)
+  // What the server answered, unless we know a newer one: a list can come before an older answer. The cache has it too, for who reads it alone
+  // (the runs' viewers)
   const keep = (input_id, annotation) => {
-    in_cache(input_id, list => list.some(a => a.id === annotation.id) ? list.map(a => a.id === annotation.id ? annotation : a) : [...list, annotation]);
-    set(state => ({ saved: { ...state.saved, [annotation.id]: { input: input_id, annotation, at: asked_now() } } }));
+    const is_older = known => known?.version > annotation.version;
+    in_cache(input_id, list => list.some(a => a.id === annotation.id) ? list.map(a => a.id === annotation.id && !is_older(a) ? annotation : a) : [...list, annotation]);
+    if (!is_older(get().saved[annotation.id]?.annotation)) set(state => ({ saved: { ...state.saved, [annotation.id]: { input: input_id, annotation, at: asked_now() } } }));
   };
   // One they have at hand (ticked, in the gallery) of an input we didn't ask about, or asked before: shown as they have it until the server says
   const adopt = (input_id, annotation) => {
@@ -158,28 +166,50 @@ const make_pending = (queryClient, project, person) => {
     asks_before_leaving();
   };
 
-  // One after the other, for each annotation
+  // What's done to each annotation, one after the other: [{version, dropped}]. `version`: the one people saw when they did it. What we save moves those
+  // that wait behind it; what someone else saved doesn't, even when a list brought it: the server refuses it, rather than write over what nobody saw
+  const turns = new Map();
+  // when those we deleted were, and their version since
+  const erased = new Map();
   const queues = new Map();
-  const queue = (id, task) => {
-    const key = keyOf(id);
+  const queue = (input_id, id, task) => {
+    const waiting = turns.get(keyOf(id)) ?? [];
+    // (what waits hides what a list says)
+    const version = waiting.at(-1)?.version ?? Math.max(latest(input_id, keyOf(id))?.version ?? 0, erased.get(keyOf(id))?.version ?? 0);
+    const turn = { version, dropped: false };
+    turns.set(keyOf(id), [...waiting, turn]);
     count(1);
-    const next = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(task).finally(() => count(-1));
-    queues.set(key, next);
+    const next = (queues.get(keyOf(id)) ?? Promise.resolve()).catch(() => {}).then(() => task(turn)).finally(() => {
+      turns.set(keyOf(id), turns.get(keyOf(id)).filter(other => other !== turn));
+      count(-1);
+    });
+    queues.set(keyOf(id), next);
     return next;
+  };
+  // (more than one: someone else changed it too)
+  const moved_on = (id, { version }, saved) => {
+    if (saved === version + 1 || version === 0) turns.get(id)?.forEach(turn => { if (turn.version === version) turn.version = saved; });
+  };
+  // Theirs wins: ours, and what waited behind it, were made on what they changed. {changes, deletes}: what that was, to say it
+  const drop = id => {
+    const { changes, deleted, added } = get(), deletes = deleted[id]?.at === null;
+    turns.get(id)?.forEach(turn => { turn.dropped = true; });
+    set({ changes: without(changes, id), deleted: deletes ? without(deleted, id) : deleted, added: without(added, id) });
+    return { changes: Object.assign({}, ...(changes[id] ?? [])), deletes };
   };
   // A few requests at a time: hundreds of regions change together. Not while one waits for another try
   let sending = 0;
-  const turns = [];
+  const places = [];
   const send = (task, by) => keep_trying(async again => {
     const waits = sending >= 6;
-    if (waits) await new Promise(resolve => turns.push(resolve));
+    if (waits) await new Promise(resolve => places.push(resolve));
     else sending++;
     try {
       // someone else may have signed in meanwhile
       if (waits) await is_sent_as(by)(false);
       return await task(again);
     } finally {
-      if (turns.length > 0) turns.shift()();
+      if (places.length > 0) places.shift()();
       else sending--;
     }
   }, is_sent_as(by));
@@ -207,19 +237,25 @@ const make_pending = (queryClient, project, person) => {
       id, input: input_id, ...no_region, labels: [], description: '', color: null, method: 'manual', created_by: user, created_at: now, updated_by: user,
       updated_at: now, version: 0, can_edit: true, saving: true, ...fields, type: type_of(fields),
     } } } }));
-    const saving = queue(id, async () => {
+    const saving = queue(input_id, id, async turn => {
       try {
         const saved = await send(async again => {
           making_it.before ??= ids_of(await queryClient.ensureQueryData(inputAnnotationsQuery(input_id, project)));
-          return (again && await made_already(input_id, making_it)) || createAnnotation(input_id, fields, project);
+          const found = again && await made_already(input_id, making_it);
+          if (found) return found;
+          // someone else may have signed in while we asked
+          await is_sent_as(by)(false);
+          return createAnnotation(input_id, fields, project);
         }, by);
         claimed.add(saved.id);
         // the server made the user's own set: what's being made after this goes there too
         const groups = queryClient.getQueryData(annotationGroupsQuery(project).queryKey)?.groups;
         const made = fields.group === OWN_GROUP && !groups?.some(g => g.id === saved.group) ? { ...own_group(own_set_name, user), id: saved.group, public_id: saved.set_public_id } : null;
-        if (made) add_group(queryClient, project, made);
+        if (made && is_signed_in()) add_group(queryClient, project, made);
         // what people did to it meanwhile is waiting in the queue of its temporary id
         queues.set(saved.id, queues.get(id));
+        turns.set(saved.id, turns.get(id));
+        moved_on(saved.id, turn, saved.version);
         in_cache(input_id, list => list.some(a => a.id === saved.id) ? list : [...list, saved]);
         set(state => {
           const { [id]: added, ...others } = state.added;
@@ -238,6 +274,8 @@ const make_pending = (queryClient, project, person) => {
         });
         return { saved, made };
       } catch (error) {
+        // what it had become, to save elsewhere. null: deleted meanwhile
+        error.wanted = get().deleted[id] ? null : Object.assign({}, fields, ...(get().changes[id] ?? []));
         set(state => ({ added: without(state.added, id), changes: without(state.changes, id), deleted: without(state.deleted, id) }));
         throw error;
       }
@@ -251,26 +289,27 @@ const make_pending = (queryClient, project, person) => {
 
   // `changes`: some of REGION_FIELDS, {labels, description, color}. Shown at once. Resolves what's saved, or null when there was
   // nothing to save: it couldn't be made, or a conflict before it dropped this one too.
-  const change = (input_id, given_id, changes) => {
+  // An error that says what else it stopped has it in `dropped` (drop)
+  const change = (input_id, given_id, fields) => {
     const id = keyOf(given_id), by = author();
+    // another object each time: undone then done again, the same fields wait twice
+    const changes = { ...fields };
     set(state => ({ changes: { ...state.changes, [id]: [...(state.changes[id] ?? []), changes] } }));
-    const waiting = () => (get().changes[keyOf(id)] ?? []).includes(changes);
     const done = () => set(state => {
       const left = (state.changes[keyOf(id)] ?? []).filter(c => c !== changes);
       return { changes: left.length ? { ...state.changes, [keyOf(id)]: left } : without(state.changes, keyOf(id)) };
     });
-    return queue(id, async () => {
-      if (!waiting()) return null;
+    return queue(input_id, id, async turn => {
       const real = await id_saved(id).catch(() => null);
-      if (real === null) return null;
-      const base = latest(input_id, real) ?? find(input_id, real);
+      if (real === null || turn.dropped) return null;
       try {
-        const saved = await send(() => updateAnnotation(real, base?.version, changes, project), by).catch(error => {
+        const saved = await send(() => updateAnnotation(real, turn.version, changes, project), by).catch(error => {
           // it's what we wanted already: our own change, whose answer got lost
           const current = stale_annotation(error);
           if (current && Object.keys(changes).every(key => same_value(current[key], changes[key]))) return current;
           throw error;
         });
+        moved_on(real, turn, saved.version);
         keep(input_id, saved);
         done();
         return saved;
@@ -278,65 +317,67 @@ const make_pending = (queryClient, project, person) => {
         const current = stale_annotation(error);
         if (current) keep(input_id, current);
         else reload(input_id);
-        // theirs wins: ours, and what was waiting behind it, were made on what they changed
-        if (current !== undefined) {
-          const waiting_erase = get().deleted[real];
-          if (waiting_erase?.at === null) dropped.add(waiting_erase);
-          set(state => ({ changes: without(state.changes, real), ...(waiting_erase?.at === null ? { deleted: without(state.deleted, real) } : {}) }));
-        } else done();
+        if (current !== undefined || error?.response?.data?.reason === 'deleted') error.dropped = drop(real);
+        else done();
         throw error;
       }
     });
   };
 
-  // the deletes that a conflict before them stopped, and when others were done
-  const dropped = new Set();
-  const erased = new Map();
   // Hidden at once. Resolves its id, null when it couldn't be made, or someone else changed it before
   const erase = (input_id, given_id) => {
     const id = keyOf(given_id), by = author();
-    const version = find(input_id, id)?.version;
     // brought back meanwhile, it isn't ours to hide
     const mine = { at: null };
     set(state => ({ deleted: { ...state.deleted, [id]: mine } }));
-    const settle = at => set(state => state.deleted[keyOf(id)] !== mine ? {} : { deleted: at === undefined ? without(state.deleted, keyOf(id)) : { ...state.deleted, [keyOf(id)]: { at } } });
-    return queue(id, async () => {
+    return queue(input_id, id, async turn => {
       const real = await id_saved(id).catch(() => null);
-      if (real === null || dropped.delete(mine)) return null;
+      if (real === null || turn.dropped) return null;
       try {
-        await send(() => deleteAnnotation(real, latest(input_id, real)?.version ?? version, project), by).catch(already('already_deleted'));
+        await send(() => deleteAnnotation(real, turn.version, project), by).catch(already('already_deleted'));
       } catch (error) {
         const current = stale_annotation(error);
         if (current) keep(input_id, current);
         else reload(input_id);
-        settle(undefined);
+        // (`deletes`: another time than this one, undone then done again)
+        const again = get().deleted[real] !== mine;
+        if (current !== undefined) {
+          const dropped = drop(real);
+          error.dropped = { ...dropped, deletes: dropped.deletes && again };
+        }
+        else set(state => state.deleted[real] === mine ? { deleted: without(state.deleted, real) } : {});
         throw error;
       }
-      const at = asked_now();
-      erased.set(real, at);
-      settle(at);
-      set(state => ({ saved: without(state.saved, real) }));
+      const at = asked_now(), version = turn.version + 1;
+      erased.set(real, { at, version });
+      moved_on(real, turn, version);
+      set(state => ({ saved: without(state.saved, real), ...(state.deleted[real] === mine ? { deleted: { ...state.deleted, [real]: { at } } } : {}) }));
       in_cache(input_id, list => list.filter(a => a.id !== real));
       return real;
     });
   };
 
-  // Shows at once, as it was (`annotation`)
+  // Shows at once, as it was (`annotation`). null: it's there, as it couldn't be deleted
   const bring_back = (input_id, annotation) => {
     const id = keyOf(annotation.id), by = author();
+    if (find(input_id, id)) return Promise.resolve(null);
     const token = {};
     const mine = { input: input_id, annotation: { ...annotation, id }, restoring: token };
-    set(state => ({ deleted: without(state.deleted, id), added: { ...state.added, [id]: mine } }));
+    // (`made`: not saved yet, the server's list can have it already)
+    set(state => ({ deleted: without(state.deleted, id), added: { ...state.added, [id]: { ...mine, made: state.added[id]?.made } } }));
     const settle = more => set(state => {
       const entry = state.added[keyOf(id)];
       return { ...(entry?.restoring === token ? { added: without(state.added, keyOf(id)) } : {}), ...more?.(state) };
     });
-    return queue(id, async () => {
+    return queue(input_id, id, async turn => {
       const real = await id_saved(id).catch(() => null);
-      if (real === null) return settle() ?? null;
+      if (real === null || turn.dropped) return settle() ?? null;
       try {
         const restored = await send(() => restoreAnnotation(real, project), by).catch(already('not_deleted'));
-        if (restored) keep(input_id, restored);
+        if (restored) {
+          moved_on(real, turn, restored.version);
+          keep(input_id, restored);
+        }
         // it's there, but we don't know its version
         else await queryClient.refetchQueries({ queryKey: inputAnnotationsKey(input_id, project) });
         erased.delete(real);
@@ -344,13 +385,13 @@ const make_pending = (queryClient, project, person) => {
         return restored ?? { ...annotation, id: real };
       } catch (error) {
         // (it's still there when it couldn't be deleted either)
-        settle(state => erased.has(real) ? { deleted: { ...state.deleted, [real]: { at: erased.get(real) } } } : {});
+        settle(state => erased.has(real) ? { deleted: { ...state.deleted, [real]: { at: erased.get(real).at } } } : {});
         throw error;
       }
     });
   };
 
-  return { store, keyOf, find, annotations, is_deleted: id => !!get().deleted[keyOf(id)], adopt, make, change, erase, bring_back };
+  return { store, keyOf, find, is_signed_in, annotations, is_deleted: id => !!get().deleted[keyOf(id)], adopt, make, change, erase, bring_back };
 };
 
 // A 409 that says it's done: by a try whose answer got lost, or by someone else

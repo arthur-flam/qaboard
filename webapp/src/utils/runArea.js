@@ -85,7 +85,7 @@ export const area_rank = (area, reference) => {
 // "256×128 at (120, 64)"
 /** @type {(region: Box) => string} */
 export const box_text = ({ x, y, w, h }) => `${w}×${h} at (${x}, ${y})`;
-// Seconds: no time is over it (MAX_TIME in qaboard/matching.py)
+// Seconds: no time is over it (MAX_TIME in qaboard/regions.py)
 const MAX_TIME = 10_000_000;
 // Seconds as "0:12.4", "1:02:03.5": minutes, seconds to the millisecond, and hours when there are some. "1e+300 s" for what can't be a time
 /** @type {(seconds: number) => string} */

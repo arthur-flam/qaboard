@@ -16,6 +16,7 @@ import { errorMessage } from "../api/http";
 import { Callout } from "../components/headings";
 import { PickedRegions } from "./PickedRegions";
 import { color_styles, ColorField, GroupDialog, NarrowAlert, SharingMenu, useKeptDialog } from "./annotationSetDialogs";
+import { kinds_words } from "./api";
 import { full_date, relative } from "./dates";
 import { toaster } from "../toaster";
 import { plural_number } from "../utils/plural";
@@ -23,7 +24,7 @@ import { without_marks } from "../utils/withoutMarks";
 import { usePrefsStore } from "../stores/prefs";
 import { isGroupShown } from "../viewers/images/regionProviders";
 import {
-  annotationHistoryQuery, describe_change, made_words, person, is_saved_id, annotation_label, OWN_GROUP, place_words, sharing_words, group_owner, whose_set,
+  annotationHistoryQuery, describe_change, made_words, person, is_saved_id, annotation_label, OWN_GROUP, place_words, sharing_summary, sharing_words, group_owner, whose_set,
   has_box, has_lines, has_time, is_point, is_polygon, is_whole, size_words, SEEN_BY, clean_labels,
 } from "./annotations";
 import { AboutInput } from "./AboutInput";
@@ -32,6 +33,8 @@ import { DescriptionField, LabelsField, leave_field, LinesFields, PointFields, R
 import { has_changed, in_file, in_part, moved_to, quote_of } from "./textLines";
 import { max_keys } from "./labelKeys";
 import { how_to_draw } from "./useAnnotationEditor";
+import { requestLogin } from "../components/authentication/login";
+import { useIsHovered } from "./hovering";
 import { scrollInPanel } from "./scrollInPanel";
 
 
@@ -58,8 +61,13 @@ const Panel = styled.section`
     min-width: 0;
     order: 1;
   }
-  .qa-annotations-tools .qa-label-keys {
+  .qa-annotations-tools .qa-label-keys, .qa-unusual {
     order: 2;
+  }
+  .qa-unusual {
+    flex: 1 1 100%;
+    margin: 0;
+    font-size: 12px;
   }
   .qa-group {
     border-radius: 3px;
@@ -457,6 +465,7 @@ const ExternalDetails = ({ editor, selected }) => {
 const AnnotationItem = ({ editor, id, label, detail, place, description, color, picking }) => {
   const row = useRef(null);
   const selected = editor.selected === id;
+  const hovered = useIsHovered(editor.hovering, id);
   const shown_first = selected || editor.spotlit === id;
   // selected in the viewer: seen in a long list
   useEffect(() => { if (shown_first) scrollInPanel(row.current); }, [shown_first]);
@@ -471,7 +480,7 @@ const AnnotationItem = ({ editor, id, label, detail, place, description, color, 
   />}
   {/* pointing at it shows which one it is on the picture, and the other way round */}
   <button
-    type="button" className={`qa-annotation-item ${editor.hovered === id || editor.spotlit === id ? 'qa-hovered' : ''}`} aria-current={selected}
+    type="button" className={`qa-annotation-item ${hovered || editor.spotlit === id ? 'qa-hovered' : ''}`} aria-current={selected}
     title={`${description ? `${description}\n` : ''}Double-click: ${editor.media === 'image' ? 'zoom on it' : 'go to it'}`}
     // a double-click's second one doesn't unselect it. With the keyboard, Enter on the one selected is for its label, as in the viewer
     onClick={event => {
@@ -479,7 +488,7 @@ const AnnotationItem = ({ editor, id, label, detail, place, description, color, 
       if (event.detail < 2) editor.setSelected(selected ? null : id);
     }}
     onDoubleClick={() => editor.focusOn(id)}
-    onMouseEnter={() => editor.setHovered(id)} onMouseLeave={() => editor.setHovered(null)}
+    onMouseEnter={() => editor.hovering.set(id)} onMouseLeave={() => editor.hovering.set(null)}
   >
     <span className="qa-item-label">
       {color && <span className="qa-swatch" style={{ '--group-color': color, display: 'inline-block', marginRight: 6 }}/>}
@@ -598,10 +607,9 @@ const ExternalSource = ({ editor, source }) => {
 const NEW_GROUP = '__new__';
 
 // The set people write in, and who sees it. Who made it changes both here, without leaving the drawing
-const seen_words = { everyone: 'Everyone', project: 'Project', personal: 'Only you' };
 const Sharing = ({ editor, group }) => {
   const words = sharing_words(group);
-  const seen = <><Icon icon={SEEN_BY.find(s => s.visibility === group.visibility)?.icon ?? 'globe'} size={12}/> {seen_words[group.visibility]}</>;
+  const seen = <><Icon icon={SEEN_BY.find(s => s.visibility === group.visibility)?.icon ?? 'globe'} size={12}/> {sharing_summary(group)}</>;
   if (!group.can_share) return <span className="qa-sharing" title={`By ${group_owner(group)}. ${words}`}>{seen}</span>;
   const is_made = group.id !== OWN_GROUP;
   return <span className="qa-sharing">
@@ -677,12 +685,21 @@ export const LabelKeys = ({ editor, fixed = false }) => {
   </div>;
 };
 
+// They wrote in it last, for something else, maybe in another tab: not without a word
+const UnusualSet = ({ editor }) => {
+  const { draw_group: group, unusual, noun } = editor;
+  const kinds = kinds_words(unusual.kinds.map(kind => kind ?? 'other'));
+  return <p className="qa-unusual" role="status">
+    <Icon icon="info-sign" size={12}/> You wrote in <b>{group.name}</b> last, on {kinds}: nothing of yours is in it on this kind of {noun}.
+    {unusual.usual && <> <Button size="small" variant="minimal" text={`Save in ${unusual.usual.name}`} onClick={() => editor.pickGroup(unusual.usual.id)}/></>}
+    <Button size="small" variant="minimal" text="Keep it" onClick={() => editor.pickGroup(group.id)}/>
+  </p>;
+};
+
 // Save in: <set> (or New set…), and who sees it. For the regions and what's said of the whole input
 const SaveIn = ({ editor }) => {
   const id = useId();
-  // (not another set while theirs load)
-  if (editor.isPending || editor.group_info.isPending || editor.is_settling) return null;
-  if (!editor.user?.is_logged) return <p className="qa-muted" style={{ margin: 0 }}>Sign in to annotate.</p>;
+  if (!editor.user?.is_logged) return <div><Button size="small" icon="log-in" text="Sign in to annotate" onClick={requestLogin}/></div>;
   if (!editor.draw_group) return null;
   const options = [
     ...editor.drawable.map(group => ({ value: String(group.id), label: `${group.name}${group.mine ? '' : ` (by ${group_owner(group)})`}` })),
@@ -700,17 +717,18 @@ const SaveIn = ({ editor }) => {
       options={options}
     />
     <Sharing editor={editor} group={editor.draw_group}/>
+    {editor.unusual && <UnusualSet editor={editor}/>}
     <LabelKeys editor={editor}/>
   </div>;
 };
 
-// Draw (r), Add region
+// Add region, and Draw (r) where the viewer has no button for it: images' has, with its tools
 const RegionsTitle = ({ editor, count }) => <h3 className="qa-regions-title">
   {editor.media === 'text' ? 'Lines' : 'Regions'} {!editor.isPending && <span className="qa-count">{count}</span>}
   <span style={{ flex: 1 }}/>
   {editor.can_draw && editor.media !== 'text' && !!editor.user?.is_logged && <>
     {editor.media === 'image' && <Button size="small" variant="minimal" icon="add" text="Add region" title="A region in the middle of the image: adjust it with its x, y, w, h, or the arrows" onClick={() => editor.addRectangle()}/>}
-    <Button
+    {editor.media !== 'image' && <Button
       size="small"
       icon="draw"
       text={<>Draw <Key>R</Key></>}
@@ -720,7 +738,7 @@ const RegionsTitle = ({ editor, count }) => <h3 className="qa-regions-title">
       intent={editor.drawing ? Intent.PRIMARY : undefined}
       title={editor.drawing ? 'Stop drawing (R or Esc)' : `Draw regions: ${how_to_draw(editor.media, editor.tool)} (R)`}
       onClick={() => editor.setDrawing(!editor.drawing)}
-    />
+    />}
   </>}
 </h3>;
 
@@ -737,6 +755,9 @@ const FrameNote = ({ editor }) => {
     {unplaced > 0 && <>{unplaced === 1 ? 'One annotation isn’t' : `${unplaced} annotations aren’t`} drawn: the input's size isn't known.</>}
   </p>;
 };
+
+// As high as what comes (`height`): what's under it doesn't move
+const Loading = ({ height, children }) => <p className={Classes.SKELETON} style={{ margin: 0, height }} aria-hidden={!children}>{children}</p>;
 
 // What to do on this kind of file, while nothing is marked on it
 const Empty = ({ editor }) => <p className="qa-muted" style={{ margin: 0 }}>
@@ -758,6 +779,8 @@ export const AnnotationsPanel = ({ editor, onCopyLink }) => {
   const { annotation, media } = editor;
   const regions = total - editor.annotations.filter(a => is_whole(a) && (editor.visible(editor.group_of(a.group)) || !editor.group_of(a.group)?.archived)).length;
   const has_regions = media !== 'other';
+  // (not another set while theirs load)
+  const is_loading = editor.isPending || editor.group_info.isPending || editor.is_settling;
   // where there are none to list, the sets are only there to show those hidden
   const lists_sets = has_regions || regions > 0 || sets_shown(editor).some(group => !editor.visible(group));
   const details = annotation && <AnnotationDetails key={editor.selected_key} editor={editor} annotation={annotation} onCopyLink={onCopyLink}/>;
@@ -765,21 +788,23 @@ export const AnnotationsPanel = ({ editor, onCopyLink }) => {
     <h2 ref={title} id="qa-annotations-title" style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
       Annotations {!editor.isPending && <span className="qa-count">{total}</span>}
     </h2>
-    {editor.isPending && <p className={Classes.SKELETON}>Loading the annotations</p>}
+    {is_loading && <><Loading height={90}>Loading the annotations</Loading><Loading height={90}/></>}
     {editor.error && <Callout intent={Intent.DANGER} icon="error" compact>
       Could not load the annotations: {errorMessage(editor.error)} <Button size="small" variant="minimal" text="Retry" onClick={() => editor.refetch()}/>
     </Callout>}
-    <SaveIn editor={editor}/>
-    {!editor.isPending && !editor.error && <AboutInput key={editor.input?.id} editor={editor} details={annotation && is_whole(annotation) ? details : null}/>}
+    {!is_loading && <SaveIn editor={editor}/>}
+    {!is_loading && !editor.error && <AboutInput key={editor.input?.id} editor={editor} details={annotation && is_whole(annotation) ? details : null}/>}
     {has_regions && <RegionsTitle editor={editor} count={regions}/>}
+    {/* what to do, and a set */}
+    {is_loading && has_regions && <Loading height={60}/>}
     <FrameNote editor={editor}/>
     {regions > 1 && has_regions && <div className="qa-annotations-colors" role="group" aria-label="Color the regions by">
       <span className="qa-muted">Color by</span>
       {[['set', 'Set'], ['label', 'Label']].map(([value, text]) => <Button key={value} size="small" variant="minimal" text={text} active={editor.color_by === value} aria-pressed={editor.color_by === value} onClick={() => editor.setColorBy(value)}/>)}
     </div>}
-    {!editor.isPending && !editor.error && regions === 0 && has_regions && <Empty editor={editor}/>}
+    {!is_loading && !editor.error && regions === 0 && has_regions && <Empty editor={editor}/>}
     {/* the list doesn't move when one is selected: its details are under it, and a long list scrolls by itself */}
-    {lists_sets && <div className="qa-annotation-sets">
+    {lists_sets && !is_loading && <div className="qa-annotation-sets">
       <QaboardGroups editor={editor}/>
       {editor.external.map(source => <ExternalSource key={source.source} editor={editor} source={source}/>)}
     </div>}

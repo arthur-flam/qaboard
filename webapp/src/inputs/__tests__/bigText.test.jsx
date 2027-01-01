@@ -10,6 +10,12 @@ import { usePrefsStore } from '../../stores/prefs';
 import { TextInput } from '../TextInput';
 
 const monaco = vi.hoisted(() => ({ props: null, find: null, position: 1, decorations: [] }));
+// `decorations`: those of all the collections
+const collection = vi.hoisted(() => monaco => {
+  let own = [];
+  const set = list => { monaco.decorations = [...monaco.decorations.filter(one => !own.includes(one)), ...list]; own = list; };
+  return { set, clear: () => set([]) };
+});
 vi.mock('../../components/MonacoEditor', () => ({
   preloadMonaco: () => {},
   default: function Monaco(props) {
@@ -21,7 +27,7 @@ vi.mock('../../components/MonacoEditor', () => ({
       const state = { onFindReplaceStateChange: listener => { tell = listener; return nothing(); } };
       monaco.find = (searchString, matchesCount) => { Object.assign(state, { isRevealed: true, searchString, matchesCount }); tell(); };
       editorDidMount({
-        createDecorationsCollection: () => ({ set: list => { monaco.decorations = list; }, clear: () => {} }), getContribution: () => ({ getState: () => state }),
+        createDecorationsCollection: () => collection(monaco), getContribution: () => ({ getState: () => state }),
         getScrollTop: () => 0, setScrollTop: () => {}, getContentHeight: () => 400, getTopForLineNumber: () => 20, getLayoutInfo: () => ({ height: 400, contentLeft: 60 }),
         onDidScrollChange: nothing, onDidLayoutChange: nothing, onDidContentSizeChange: nothing, onMouseDown: nothing, onMouseUp: nothing, onMouseMove: nothing, onMouseLeave: nothing,
         onDidChangeCursorSelection: nothing, getPosition: () => ({ lineNumber: monaco.position, column: 1 }), setPosition: ({ lineNumber }) => { monaco.position = lineNumber; },
@@ -103,6 +109,20 @@ describe('a log that is too large to show', () => {
     await waitFor(() => expect(numbered(monaco.decorations[0].range.startLineNumber)).toBe('119991'));
     // the same lines as those marked
     expect(JSON.stringify(monaco.decorations)).not.toContain('the file changed since');
+  });
+
+  test('pointing at a region marks it, and leaves the marks of the others as they are', async () => {
+    const regions = [7, 8].map(id => ({ id, type: 'lines', first_line: id, last_line: id + 1, label: 'x', color: '#f00', quote: lines.slice(id - 1, id + 1).join('\n') }));
+    const { rerender } = await open({ editableRegions: regions });
+    await waitFor(() => expect(monaco.decorations).toHaveLength(4));
+    const before = monaco.decorations;
+    const point_at = hoveredRegion => rerender(<TextInput url="/s/big.log" name="big.log" editing={{ editableRegions: regions, hoveredRegion }}/>);
+    point_at(8);
+    expect(monaco.decorations).toHaveLength(5);
+    before.forEach((mark, i) => expect(monaco.decorations[i]).toBe(mark));
+    expect(monaco.decorations[4]).toMatchObject({ range: { startLineNumber: 8, endLineNumber: 9 }, options: { className: expect.stringContaining('hovered') } });
+    point_at(null);
+    expect(monaco.decorations).toEqual(before);
   });
 });
 

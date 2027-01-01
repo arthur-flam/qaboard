@@ -17,9 +17,10 @@ from typing import Dict, Mapping, Optional, List, Sequence, Tuple
 # is_visible_to: re-exported for the API, like is_shared and is_owner
 from ..access.policy import prefixes
 from ..clock import utcnow
-from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, clean_pixels, clean_outline, clean_lines, coordinates_of, goes_out, MAX_NAME, REGION_COORDINATES, REGION_TIMES, REGION_LINES, REGION_SIZE, REGION_PLACE  # noqa: F401
+from . import regions
+from .collections import CollectionError, is_unreadable, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, MAX_NAME
 from qaboard.conventions import is_id
-from qaboard.matching import REGION_TYPES
+from qaboard.regions import place_of
 from qaboard.run_annotations import MAX_ATTRIBUTES_KEPT, MAX_KEPT, MAX_SETS_USED
 
 
@@ -31,8 +32,6 @@ MAX_LABEL = 100
 MAX_TEXT = 10_000
 MAX_MODEL_NAME = 100
 MAX_DESCRIPTION = 20_000
-# coordinates: images are never this big, and it stays far from integer overflows
-MAX_COORDINATE = 1_000_000
 METHODS = ('manual', 'script', 'import')
 # Who sees a set, by default everyone who can open the input, from any project. Else from a project and those under it, or only its creator
 VISIBILITIES = ('everyone', 'project', 'personal')
@@ -46,26 +45,12 @@ MAX_LABELS_LISTED = 200
 MAX_LABEL_QUERY = 100
 # what the history keeps, before and after each change
 SNAPSHOT = ('region', 'labels', 'description', 'color', 'attributes', 'method')
-# What a region is, `type` in every region (REGION_TYPES): so that clients know what they can't read when others come (a mask, a page
-# of a PDF...): batches stop, instead of scoring without them. So a key that narrows a region (an angle, a frame) comes with a new type. Each type has its own keys:
-# - bbox: x, y, w, h, in the input's pixels as shown (of a video: during all of it)
-# - polygon: points, [[x, y], ...], and x, y, w, h, the whole pixels around them
-# - point: x, y
-# - interval: start, end, in seconds, of a sound or a video. With x, y, w, h too, or none of them for the whole picture
-# - lines: first_line, last_line of a text, from 1, and maybe their `quote`
-# An annotation about the whole input has no region: null (docs/design/data-pages.md)
+# What a region is: qaboard/regions.py. An annotation about the whole input has no region: null (docs/design/data-pages.md)
 # annotations of tools and scripts can say more: {occluded: true, score: 0.9}
 MAX_ATTRIBUTES = 50
 MAX_ATTRIBUTES_SIZE = 10_000
 # an outline's 1,000 points
 MAX_REGION_SIZE = 40_000
-REGION_KEYS = {
-  'bbox': (*REGION_COORDINATES, *REGION_SIZE),
-  'polygon': ('points', *REGION_COORDINATES, *REGION_SIZE),
-  'point': ('x', 'y', *REGION_SIZE),
-  'interval': (*REGION_TIMES, *REGION_COORDINATES, *REGION_SIZE),
-  'lines': (*REGION_LINES, 'quote'),
-}
 
 
 class AnnotationError(CollectionError):
@@ -119,85 +104,9 @@ def clean_refs(value, name: str = 'sets') -> Optional[list]:
 
 # Regions
 
-def integer(value, name: str, minimum: int) -> int:
-  # True is an int in Python, not a coordinate; 3.0 is fine
-  if isinstance(value, float) and value.is_integer():
-    value = int(value)
-  if isinstance(value, bool) or not isinstance(value, int):
-    raise AnnotationError(f"`{name}` must be an integer, in the input's pixels", reason='invalid_region')
-  if value < minimum or value > MAX_COORDINATE:
-    raise AnnotationError(f"`{name}` must be from {minimum} to {MAX_COORDINATE:,}", reason='invalid_region')
-  return value
-
-
-def region_type(value: dict) -> str:
-  """A region's type, `bbox` when it isn't said. Raises AnnotationError for those we don't know"""
-  kind = value.get('type') or 'bbox'
-  if kind not in REGION_TYPES:
-    raise AnnotationError(f"`region.type` is one of: {', '.join(REGION_TYPES)}", reason='unknown_region_type')
-  return kind
-
-
-def inside(region: dict, width: Optional[int], height: Optional[int]):
-  if width is not None and height is not None and goes_out(region, width, height):
-    name, sums = {'point': ("point", "x and y"), 'polygon': ("outline", "its points")}.get(region.get('type') or 'bbox', ("box", "x + w and y + h"))
-    raise AnnotationError(f"The {name} goes out of the image ({width}x{height}): {sums} are at most its width and height", reason='invalid_region')
-
-
-POINT_HINT = ". For a point, leave out `w` and `h`, or give its type: {type: 'point', x, y}"
-
-
 def clean_region(value, current: Optional[dict] = None) -> dict:
-  """
-  {type: 'bbox', x, y, w, h} (w, h > 0) and {image_width, image_height} (both or none) from `value`: all of x, y, w, h,
-  or with `current` (the region edited) those sent; edits keep the size it was drawn on. Inside the image when its
-  size is known.
-  {type: 'interval', start, end} (seconds) the same way, with or without a box: x, y, w, h all null take it off.
-  {type: 'polygon', points}: all its points, also in an edit. Its x, y, w, h are computed (clean_outline).
-  {type: 'point', x, y}, {type: 'lines', first_line, last_line, quote?}: the same way as a box.
-  """
-  if not isinstance(value, dict):
-    raise AnnotationError("`region` must be {x, y, w, h} in the input's pixels, or another type: {type: 'interval', start, end} in seconds, {type: 'lines', first_line, last_line}...", reason='invalid_region')
-  kind = region_type(value) if value.get('type') or current is None else current.get('type') or 'bbox'
-  if current is not None and kind != (current.get('type') or 'bbox'):
-    raise AnnotationError(f"This region is of type {current.get('type') or 'bbox'}: a region's type doesn't change, add another region", reason='invalid_region')
-  unknown = [str(k) for k in value if k not in ('type', *REGION_KEYS[kind])]
-  if unknown:
-    raise AnnotationError(f"`region` has unknown keys: {', '.join(unknown[:5])}. A region of type {kind} has {', '.join(REGION_KEYS[kind])}", reason='invalid_region')
-  region: dict = {'type': kind}
-  if kind == 'lines':
-    return {**region, **clean_lines(value, current, 'region.', AnnotationError)}
-  if kind == 'polygon':
-    region.update(clean_outline(value, 'region.', AnnotationError))
-  coordinates = coordinates_of(kind, value)
-  if kind == 'interval':
-    region.update(clean_times(value, current, 'region.', AnnotationError))
-    sent = [key for key in REGION_COORDINATES if value.get(key) is not None]
-    removed = [key for key in REGION_COORDINATES if key in value and value[key] is None]
-    if current is not None and removed and len(removed) < len(REGION_COORDINATES):
-      raise AnnotationError("Send `x`, `y`, `w`, `h` all null to take the box off, else only those that change", reason='invalid_region')
-    if current is not None and (removed or current.get('x') is None):
-      current = None  # its box goes, or is new
-    if not sent and current is None:
-      return region  # the whole picture: no size to say
-    coordinates = REGION_COORDINATES
-  for key in coordinates:
-    if value.get(key) is not None:
-      region[key] = clean_pixels(value[key], key, error=AnnotationError)
-    elif current is None:
-      raise AnnotationError(f"`region.{key}` is required: {', '.join(coordinates)} in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}"
-                            f"{POINT_HINT if kind == 'bbox' and all(value.get(k) is not None for k in 'xy') and not any(value.get(k) is not None for k in 'wh') else ''}", reason='invalid_region')
-    else:
-      region[key] = current[key]
-  if current is None:
-    sizes = {key: integer(value[key], key, 1) for key in REGION_SIZE if value.get(key) is not None}
-    if len(sizes) == 1:
-      raise AnnotationError("Send both `image_width` and `image_height`, or neither", reason='invalid_region')
-  else:
-    sizes = {key: current[key] for key in REGION_SIZE if current.get(key) is not None}
-  region.update(sizes)
-  inside(region, region.get('image_width'), region.get('image_height'))
-  return region
+  """An annotation's region, or the one `current` becomes when it's edited (regions.clean_region). Raises AnnotationError"""
+  return regions.clean_region(value, current, error=AnnotationError)
 
 
 def with_input_size(region: dict, width: Optional[int], height: Optional[int]) -> dict:
@@ -214,7 +123,7 @@ def with_input_size(region: dict, width: Optional[int], height: Optional[int]) -
       f"The input is {width}x{height}, not {sent[0]}x{sent[1]}: send regions in the input's own pixels (a preview's"
       " pixels are scaled by the input's size over the preview's).", reason='image_size_mismatch')
   region = {**region, 'image_width': width, 'image_height': height}
-  inside(region, width, height)
+  regions.check_inside(region, width, height, 'region', AnnotationError)
   return region
 
 
@@ -338,7 +247,7 @@ def changes_since(saved: dict, annotation) -> List[str]:
     return ['deleted']
   then, now = saved.get('annotation'), said_of_box(annotation, {})
   changes = []
-  if any(saved.get(key) != (annotation.get('region') or {}).get(key) for key in REGION_PLACE):
+  if place_of(saved) != place_of(annotation.get('region') or {}):
     changes.append('moved')
   if isinstance(then, dict) and 'labels' in then:
     if then['labels'] != now['labels']:
@@ -435,7 +344,7 @@ def clean_strings(value, name: str, most: int) -> Optional[List[str]]:
   if value is None:
     return None
   items = [value] if isinstance(value, str) else value
-  if not isinstance(items, list) or not all(isinstance(item, str) and item.strip() and '\x00' not in item for item in items):
+  if not isinstance(items, list) or not all(isinstance(item, str) and item.strip() and not is_unreadable(item) for item in items):
     raise AnnotationError(f"`{name}` must be a list of names", reason=f'invalid_{name}')
   if len(items) > most:
     raise AnnotationError(f"`{name}` has at most {most:,} names: {len(items):,} were sent", status=413, reason='too_many')
@@ -447,7 +356,7 @@ def clean_asked_inputs(value) -> Optional[List[Tuple[str, str]]]:
   if value is None:
     return None
   if not isinstance(value, list) or not all(
-    isinstance(i, dict) and isinstance(i.get('database'), str) and isinstance(i.get('path'), str) and i['path'] and '\x00' not in i['database'] + i['path'] for i in value
+    isinstance(i, dict) and isinstance(i.get('database'), str) and isinstance(i.get('path'), str) and i['path'] and not is_unreadable([i['database'], i['path']]) for i in value
   ):
     raise AnnotationError("`inputs` must be a list of {database, path}", reason='invalid_inputs')
   if len(value) > MAX_INPUTS_ASKED:
@@ -499,7 +408,7 @@ def choose_sets(rows: List[dict], asked: Optional[List[str]], personal_sets: str
                 names: Sequence[dict] = (), now: Optional[datetime.datetime] = None) -> Tuple[List[dict], List[str]]:
   """
   (the sets of `rows` that are asked for, the names that no set has). Without `asked`: all but the archived. A name can
-  be a set's public id, a name it had before it was renamed (`old_names`: {name: set id}), or a pattern, whose * matches / too: `noise/*`.
+  be in other capitals, a set's public id, a name it had before it was renamed (`old_names`: {name: set id}), or a pattern, whose * matches / too: `noise/*`.
   Archived sets only answer to their exact name, or their id.
   `personal_sets`: 'named' leaves out the personal ones, but by their exact name: what batches ask, for their results not to depend on
   who starts them.
@@ -515,6 +424,8 @@ def choose_sets(rows: List[dict], asked: Optional[List[str]], personal_sets: str
   by_name = {row['name']: row for row in sorted(rows, key=lambda row: bool(row.get('scope')))}
   by_id = {row['id']: row for row in rows}
   by_public_id = {row['public_id']: row for row in rows if row.get('public_id')}
+  # no two sets have the same name in other capitals
+  in_other_capitals = {name.lower(): row for name, row in by_name.items()}
 
   def exactly(name: str, at: Optional[datetime.datetime]) -> Tuple[Optional[dict], bool]:
     """(the set with this name, whether the name is known: maybe of a set that isn't seen)"""
@@ -522,7 +433,7 @@ def choose_sets(rows: List[dict], asked: Optional[List[str]], personal_sets: str
     if led_to:
       return by_id.get(max(led_to, key=lambda n: bool(n['scope']))['set_id']), True
     # a name that looks like an id is a name
-    return by_name.get(name) or by_id.get((old_names or {}).get(name)) or by_public_id.get(name), False
+    return by_name.get(name) or by_id.get((old_names or {}).get(name)) or by_public_id.get(name) or in_other_capitals.get(name.lower()), False
 
   chosen: Dict[int, dict] = {}
   by_pattern: Dict[int, dict] = {}

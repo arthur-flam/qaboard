@@ -1,4 +1,4 @@
-import { digit_of, is_over, kept_words } from '../waitingKeys';
+import { digit_of, is_over, kept_words, tool_of_letter } from '../waitingKeys';
 import { suggest } from '../labelKeys';
 
 const key = (key, more) => ({ key, ...more });
@@ -19,6 +19,13 @@ test("keys in what's over the viewer aren't its own", () => {
   expect(is_over({ target: inside }, viewer)).toBe(false);
   expect(is_over({ target: document.body }, viewer)).toBe(false);
   expect(is_over({ target: over }, viewer)).toBe(true);
+});
+
+test('the letters that draw: outlines on images only, L loops sounds and videos', () => {
+  expect(tool_of_letter('L', 'image')).toEqual({ tool: 'outline' });
+  expect(tool_of_letter('r', 'video')).toEqual({ tool: undefined });
+  for (const media of ['audio', 'video', 'text', 'other']) expect(tool_of_letter('l', media)).toBeUndefined();
+  expect(tool_of_letter('q', 'image')).toBeUndefined();
 });
 
 test('what waits, in words', () => {

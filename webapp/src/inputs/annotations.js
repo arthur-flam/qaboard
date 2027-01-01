@@ -8,10 +8,9 @@
 // one about the whole input. An outline ('polygon') has its bounds in x, y, w, h; a point only x and y. Sets are "groups"
 // in the code, like the groups of regions of the image viewer's providers, and "sets" in what users read.
 // Edits send the version they saw: 409 `stale_version` answers the current annotation (`annotation`).
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, replaceEqualDeep } from "@tanstack/react-query";
 
 import { http } from "../api/http";
-import { resetAfterEachTest } from "../testState";
 import { is_color } from "../viewers/media/media";
 import { box_text, interval_words, lines_words, REGION_TYPES } from "../utils/runArea";
 import { closedOutline } from "../image-viewer/shapes";
@@ -37,13 +36,13 @@ export const is_point = a => has_place(a) && !has_box(a) && !is_polygon(a);
 // The type of an annotation, or of the fields of one to make
 export const type_of = a => a?.type ?? (is_polygon(a) ? 'polygon' : has_lines(a) ? 'lines' : has_time(a) ? 'interval' : has_box(a) ? 'bbox' : has_place(a) ? 'point' : WHOLE);
 export const is_whole = a => type_of(a) === WHOLE;
-// The sets in which people don't say the same of an input: [{set_id, said: [{by, labels}]}], as the server says it in its lists (annotation_browse.py)
+// The sets in which people don't say the same of an input: [{set_id, said: [{user, labels}]}], as the server says it in its lists (annotation_browse.py)
 export const disagreements_of = annotations => {
   const sets = new Map();
   for (const { group, labels, created_by } of annotations.filter(a => is_whole(a) && a.labels?.length > 0)) {
     if (!sets.has(group)) sets.set(group, new Map());
     const people = sets.get(group), who = created_by?.id ?? null;
-    people.set(who, { by: created_by ?? null, labels: [...new Set([...(people.get(who)?.labels ?? []), ...labels])].sort() });
+    people.set(who, { user: created_by ?? null, labels: [...new Set([...(people.get(who)?.labels ?? []), ...labels])].sort() });
   }
   return [...sets].map(([set_id, people]) => ({ set_id, said: [...people.values()] })).filter(({ said }) => new Set(said.map(one => JSON.stringify(one.labels))).size > 1);
 };
@@ -138,12 +137,13 @@ export const annotatedInputsQuery = project => queryOptions({
 // project, the sets that have some, and the input's size when the server knows it (boxes are in its pixels)
 export const inputAnnotationsKey = (input_id, project) => ['input-annotations', String(input_id), project ?? null];
 // When the server's answer about an input was asked, to compare with when we learnt that it saved something (pendingAnnotations.js):
-// a count, as clocks can go back. Not in the answer: the same one again must be the same object
+// a count, as clocks can go back. Apart from the answer: the same one again must be the same object, that shows nothing again. Read in render, give
+// `updated_at`, the query's `dataUpdatedAt`: with the same answer again, the compiler would keep when it was asked first
 let asks = 0;
 export const asked_now = () => ++asks;
-const asked = new Map();
-resetAfterEachTest(() => asked.clear());
-export const answer_asked = (input_id, project) => asked.get(inputAnnotationsKey(input_id, project).join('/')) ?? 0;
+const asked = new WeakMap();
+// oxlint-disable-next-line no-unused-vars
+export const answer_asked = (data, updated_at) => asked.get(data) ?? 0;
 export const fetchInputAnnotations = async (input_id, project, signal) => {
   const data = (await http.get(`/api/v1/inputs/${input_id}/annotations`, { params: { project }, signal })).data;
   return {
@@ -156,8 +156,14 @@ export const inputAnnotationsQuery = (input_id, project) => queryOptions({
   queryFn: async ({ signal }) => {
     const now = asked_now();
     const answer = await fetchInputAnnotations(input_id, project, signal);
-    asked.set(inputAnnotationsKey(input_id, project).join('/'), now);
+    asked.set(answer, now);
     return answer;
+  },
+  // what we write in it ourselves is still as old
+  structuralSharing: (before, answer) => {
+    const shared = replaceEqualDeep(before, answer);
+    if (shared) asked.set(shared, asked.get(answer) ?? asked.get(before) ?? 0);
+    return shared;
   },
   enabled: input_id !== undefined && input_id !== null && !!project,
   staleTime: 30 * 1000,

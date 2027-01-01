@@ -27,20 +27,17 @@ up: an input shows as soon as a run uses it. When you want everyone to run on th
 
 In **Date**, drag the slider's handles under the timeline to keep a range, click a bar to keep only its days, or pick exact days.
 
-In **Metadata**, tick values to keep them, or click ⊘ to leave them out. Keys with more than a few values also have a text box: type part of the
-value to keep the inputs that have it. Every word must match, in any order:
+In **Metadata**, tick values to keep them, or click ⊘ to leave them out. Keys with more than a few values also have a text box. Type part of a
+value to keep the inputs that have it, and tick those it lists to keep only them:
 
 | Type | To keep the inputs whose value |
 |---|---|
-| `night street` | has both words |
+| `night street` | has both words, in any order |
 | `night -rain` | has *night*, not *rain* |
 | `"parking lot"` | has these words together |
 | `imx*v2` | has *imx*, then *v2* somewhere after |
 
-The box also lists the values it found. Tick some to keep only those.
-
 Filters on several keys keep the inputs that match them all. The page's link keeps your filters: copy it to share what you see.
-In a narrow window, **Filters**, above the grid, shows them.
 
 **An input is missing?** The page hides those whose [file is gone](#missing-files), or that are
 [not on the server](#not-on-the-server): above the grid, click how many are hidden to show them. It also hides those whose runs were
@@ -77,9 +74,8 @@ use the box above the folders.
 3. Type a name: `/` makes groups, e.g. `night/hard-cases`. The **Notes** already say how you chose the inputs.
 4. Click **Save**.
 
-**Who sees it**: only you, unless you choose otherwise when you save it. To let everyone on the project use it later, click **Share with the
-project** in its page's <kbd>…</kbd> menu. Share those your CI runs on. That needs the [developer role](/docs/user-guide/project-access), and developers can then change it. Only
-you can make it personal again.
+**Who sees it**: only you, unless you choose otherwise when you save it. Share those your CI runs on: **Share with the project**, in its page's <kbd>…</kbd> menu. That needs the
+[developer role](/docs/user-guide/project-access), and developers can then change it.
 
 A collection holds at most 50,000 inputs. To sample inputs, or balance several groups,
 [use Python](/docs/data-lifecycle#curate).
@@ -103,8 +99,7 @@ several times, once per region. When someone redraws or relabels a region, the p
 
 ### The Collections page {/* #find-collections */}
 **Collections**, under **Data**, shows those your project can use, also those of its parent projects: a few of the inputs of each, how many it has, and when a batch last ran on it.
-They're grouped by folder, the part of the name before `/`. **Sort** them by **Last run** to see which are in use, or switch from **Covers** to **List** for a table, where you tick several
-to archive.
+They're grouped by folder, the part of the name before `/`. **Sort** them by **Last run** to see which are in use, or switch from **Covers** to **List** to archive several.
 
 - **To find yours quickly**, click their **heart**: they show in your sidebar. **Pin** one to show it in the sidebar of one of your
   groups, or of everyone on the project if you own it.
@@ -154,32 +149,18 @@ for item in collection:
 ```
 
 The runs say which collection and version they ran on, so its page lists them. In your project's folder, you can leave out `project`.
-To read the inputs without making runs, loop over the collection without `start_run`.
-
-Each `item` has the input's `id`, `database` and `path`, its `metadata`, and `absolute_path`: where the machine
-that runs the script finds the file (on Windows, the share's path). For a [region](/docs/user-guide/annotations#run-on-regions), `item.region` says which. Scripts
-also find inputs and save collections: see [data from scripts](/docs/data-lifecycle#curate).
+What an `item` has, and how scripts find inputs and save collections: [data from scripts](/docs/data-lifecycle#run).
 
 #### From the shell {/* #from-the-shell */}
 `qa collections show night/hard-cases@2` prints the inputs, one per line, and each region with its labels, size and position.
 Outside of the project's folder, start with its name: `kitefin/detector:night/hard-cases@2`.
 
 ## Add inputs before any run {/* #add-inputs */}
-New data doesn't need runs to show here, once the project has had its first one. From the project's folder, add the inputs a batch would run on, or paths relative to the
-database:
-
-```bash
-qa inputs add night-captures
-qa inputs add 'night/*.raw'
-qa --dryrun inputs add night-captures   # only lists them
-```
-
-Inputs get the [metadata](/docs/metadata-integration-external-databases) your entrypoint's `metadata()` returns, so you
-can read it next to the image and filter by it at once. Add inputs again to update it. `--no-metadata` skips it, when
+New data doesn't need runs to show here, once the project has had its first one. From the project's folder, `qa inputs add 'night/*.raw'` adds these files, with the
+[metadata](/docs/metadata-integration-external-databases) your entrypoint's `metadata()` returns, to filter by at once. Add inputs again to update it. `--no-metadata` skips it, when
 your `metadata()` is slow or your inputs are in a bucket: they're downloaded for it.
 
-From Python, you give the metadata: `qaboard.inputs.add(["night/0001.raw"], database="/mnt/data", metadata={"sensor": "imx766"})`. Adding
-inputs needs the [developer role](/docs/user-guide/project-access). When runs use them later, they show next to them.
+The other ways, and from Python: [data from scripts](/docs/data-lifecycle#register). It needs the [developer role](/docs/user-guide/project-access).
 
 <details>
 <summary>Why an input shows a placeholder instead of a thumbnail</summary>

@@ -6,11 +6,12 @@ are a scope like a project's.
 """
 import datetime
 import json
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import annotation_catalog, catalog
-from .catalog import InputFilters, rows_of, one_of, where
+from .catalog import DIFFERENCES, InputFilters, rows_of, one_of, where
 from .file_kinds import kind_sql
+
 
 def has_region_label(alias: str) -> str:
   return f"coalesce({alias}.region #> '{{annotation,labels}}', '[]') @> to_jsonb(CAST(:region_label AS text))"
@@ -44,7 +45,8 @@ class MemberFilters(InputFilters):
     if self.never_run:
       clauses.append(NEVER_RUN.format(alias=alias))
     if self.region_label:
-      clauses.append(f"EXISTS (SELECT 1 FROM collection_members labeled WHERE labeled.version_id = :version_id AND labeled.test_input_id = {alias}.id AND {has_region_label('labeled')})")
+      # IN ... IS TRUE: hashed, of this version. EXISTS read the input's rows of all the versions, for each input
+      clauses.append(f"({alias}.id IN (SELECT labeled.test_input_id FROM collection_members labeled WHERE labeled.version_id = :version_id AND {has_region_label('labeled')})) IS TRUE")
     return clauses
 
   def is_active(self) -> bool:
@@ -79,37 +81,41 @@ def has_regions(version_id: int) -> bool:
   return bool(rows_of("SELECT 1 AS found FROM collection_members WHERE version_id = :version_id AND region IS NOT NULL LIMIT 1", {"version_id": version_id}))
 
 
-def summary(version_id: int, projects: Sequence[str], filters: MemberFilters) -> dict:
+def files_sql(filters: MemberFilters, scope: str, more: str = '') -> str:
+  """The inputs of a `scope` (s) that the search keeps, with what the other filters read of them"""
+  return f"""
+      SELECT ti.id, ti.database, ti.path, {catalog.full_path_sql()} AS full_path, {catalog.metadata_sql() if filters.matches or filters.meta_keys else "CAST(NULL AS jsonb)"} AS meta,
+             ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at{more}
+      FROM {scope} {where(filters.search())}"""
+
+
+# What summary() lists, each counted without its own filter: {whether an input is counted in it: that filter}
+WITHOUT: Dict[str, dict] = {
+  "kept": {},
+  "any_kind": {"kinds": ()},
+  "any_runs": {"never_run": False},
+  "any_label": {"label": None},
+  "any_annotations": {"annotation_set": None, "label": None, "has_annotations": False, "without_annotations": False},
+}
+
+
+def counts_of(params: dict, filters: MemberFilters) -> dict:
   """
-  What's in a version, among what the filters keep: each fact is counted without its own filter, so the others' values stay
-  there to switch to, and numbers' histograms have the bins of the whole version. Counts are of inputs, but `members` and `regions`.
-  `projects`: where its inputs' runs are counted.
+  {kinds: {kind: count}, members: [members, regions, inputs with regions], annotated: [inputs, those annotated], never_run, labels: [{label, count}]}.
+  Each input once, with what it is and which filters it passes, then counts of them
   """
-  params = params_of(version_id, projects, filters)
-  facets = catalog.facets_of(VERSION_SCOPE, params, filters, memory=False, extent=VERSION_EXTENT if filters.is_active() else '')
-  all_annotations = {"annotation_set": None, "label": None, "has_annotations": False, "without_annotations": False}
-  def keeps(**changes) -> str:
-    """Whether an input `m` passes the filters, but for some of them"""
-    return " AND ".join(filters.but(**changes).narrow('m')) or "true"
-  reads_meta = bool(filters.matches or filters.meta_keys)
   p = filters.prefix
-  # each input once, with what it is and which filters it passes, then counts of them. `IN (...) IS TRUE`: hashed, whatever PostgreSQL
-  # expects of these CTEs (a row: it would then read them again for each member)
-  counts = one_of(f"""
+  passes = ", ".join(f"({' AND '.join(filters.but(**without).narrow('m')) or 'true'}) AS {name}" for name, without in WITHOUT.items())
+  return one_of(f"""
     WITH s AS (
       SELECT test_input_id, count(*) AS members, count(region) AS regions, NULL::timestamp AS first_run_at FROM collection_members WHERE version_id = :version_id
       {f"AND {has_region_label('collection_members')}" if filters.region_label else ''} GROUP BY 1
     ),
-    m AS MATERIALIZED (
-      SELECT ti.id, ti.database, ti.path, {catalog.full_path_sql()} AS full_path, {catalog.metadata_sql() if reads_meta else "CAST(NULL AS jsonb)"} AS meta,
-             ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at, s.members, s.regions
-      FROM {catalog.SCOPE_INPUTS} {where(filters.search())}
-    ),
+    m AS MATERIALIZED ({files_sql(filters, catalog.SCOPE_INPUTS, ', s.members, s.regions')}),
     x AS MATERIALIZED (
       SELECT m.id, m.members, m.regions, {kind_sql('m.path')} AS kind, {NEVER_RUN.format(alias='m')} AS never_run,
              EXISTS (SELECT 1 FROM annotations a WHERE a.input_id = m.id AND a.deleted_at IS NULL AND a.set_id = ANY(CAST(:{p}_annotation_sets AS integer[]))) AS annotated,
-             ({keeps()}) AS kept, ({keeps(kinds=())}) AS any_kind, ({keeps(never_run=False)}) AS any_runs, ({keeps(**all_annotations)}) AS any_annotations,
-             ({keeps(label=None)}) AS any_label
+             {passes}
       FROM m
     )
     SELECT
@@ -124,27 +130,40 @@ def summary(version_id: int, projects: Sequence[str], filters: MemberFilters) ->
          WHERE x.any_label AND x.annotated GROUP BY 1 ORDER BY count(DISTINCT x.id) DESC, l.label LIMIT {MAX_LABELS_LISTED}
        ) l) AS labels
   """, params) or {}
-  regions_there = has_regions(version_id)
-  # the labels of its regions, without their own filter: the inputs that pass the others
+
+
+def region_labels_of(params: dict, filters: MemberFilters) -> List[dict]:
+  """The labels of the regions, without their own filter: of the inputs that pass the others. `IN (...) IS TRUE`: hashed, whatever PostgreSQL expects of `m`"""
   others = filters.but(region_label=None)
-  region_labels = rows_of(f"""
-    WITH m AS MATERIALIZED (
-      SELECT ti.id, ti.database, ti.path, {catalog.full_path_sql()} AS full_path, {catalog.metadata_sql() if reads_meta else "CAST(NULL AS jsonb)"} AS meta,
-             ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at
-      FROM (SELECT DISTINCT test_input_id, NULL::timestamp AS first_run_at FROM collection_members WHERE version_id = :version_id AND region IS NOT NULL) {catalog.SCOPE_INPUTS}
-      {where(others.search())}
-    )
+  of_regions = f"(SELECT DISTINCT test_input_id, NULL::timestamp AS first_run_at FROM collection_members WHERE version_id = :version_id AND region IS NOT NULL) {catalog.SCOPE_INPUTS}"
+  return rows_of(f"""
+    WITH m AS MATERIALIZED ({files_sql(others, of_regions)})
     SELECT l.label, count(*) AS count
     FROM (
       SELECT cm.region #> '{{annotation,labels}}' AS labels FROM collection_members cm
       WHERE cm.version_id = :version_id AND cm.region IS NOT NULL AND (cm.test_input_id IN (SELECT m.id FROM m {where(others.narrow('m'))})) IS TRUE
     ) r CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(r.labels) = 'array' THEN r.labels ELSE '[]' END) l(label)
     GROUP BY 1 ORDER BY count(*) DESC, l.label LIMIT {MAX_LABELS_LISTED}
-  """, params) if regions_there else []
-  types = rows_of("""
+  """, params)
+
+
+def region_types_of(version_id: int) -> List[dict]:
+  return rows_of("""
     SELECT coalesce(m.region ->> 'type', 'bbox') AS type, count(*) AS count FROM collection_members m WHERE m.version_id = :version_id AND m.region IS NOT NULL
     GROUP BY 1 ORDER BY count(*) DESC, 1
-  """, params) if regions_there else []
+  """, {"version_id": version_id})
+
+
+def summary(version_id: int, projects: Sequence[str], filters: MemberFilters) -> dict:
+  """
+  What's in a version, among what the filters keep: each fact is counted without its own filter, so the others' values stay
+  there to switch to, and numbers' histograms have the bins of the whole version. Counts are of inputs, but `members` and `regions`.
+  `projects`: where its inputs' runs are counted.
+  """
+  params = params_of(version_id, projects, filters)
+  facets = catalog.facets_of(VERSION_SCOPE, params, filters, memory=False, extent=VERSION_EXTENT if filters.is_active() else '')
+  counts = counts_of(params, filters)
+  regions_there = has_regions(version_id)
   among, annotated = counts.get('annotated') or (0, 0)
   members, regions, region_inputs = counts.get('members') or (0, 0, 0)
   kinds = counts.get('kinds') or {}
@@ -163,8 +182,8 @@ def summary(version_id: int, projects: Sequence[str], filters: MemberFilters) ->
     # `of`: the inputs looked at, without the annotations' filters
     "annotations": {"annotated": int(annotated), "of": int(among), "labels": counted(counts.get('labels'))},
     # of the whole version, whatever the filters: what code that reads it can meet
-    "region_types": [{"type": row['type'], "count": int(row['count'])} for row in types],
-    "region_labels": counted(region_labels),
+    "region_types": [{"type": row['type'], "count": int(row['count'])} for row in (region_types_of(version_id) if regions_there else [])],
+    "region_labels": counted(region_labels_of(params, filters) if regions_there else []),
     "missing_files": facets['missing'],
     "never_run": int(counts.get('never_run') or 0),
   }
@@ -177,7 +196,7 @@ def filtered_members(version_id: int, projects: Sequence[str], filters: MemberFi
   params = {**params_of(version_id, projects, filters), "limit": limit, "offset": offset}
   # with a label of its region: these regions only, not the others of their input
   of_version = f"""FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
-    WHERE {' AND '.join(['m.version_id = :version_id', *filters.search(), *filters.narrow('ti'), *([has_region_label('m')] if filters.region_label else [])])}"""
+    WHERE {' AND '.join(['m.version_id = :version_id', *filters.search(), *filters.but(region_label=None).narrow('ti'), *([has_region_label('m')] if filters.region_label else [])])}"""
   rows = rows_of(f"""
     SELECT m.position, m.region, m.total, {catalog.INPUT_COLUMNS.replace('s.runs', 'coalesce(s.runs, 0) AS runs')}
     FROM (SELECT m.position, m.region, m.test_input_id, count(*) OVER () AS total {of_version} ORDER BY m.position LIMIT :limit OFFSET :offset) m
@@ -314,60 +333,27 @@ def batches_on(row: dict, projects: Sequence[str], limit: int = 10, before: Opti
   """, {"refs": refs, "ids": ids}), following
 
 
-# What two versions don't have in common
-
-# What says it's the same region (collections.REGION_PLACE)
-PLACE = """concat_ws(',', CASE WHEN m.region ->> 'type' IN ('point', 'lines') THEN m.region ->> 'type' END, m.region ->> 'x', m.region ->> 'y', m.region ->> 'w', m.region ->> 'h', m.region ->> 'start', m.region ->> 'end',
-  m.region ->> 'points', m.region ->> 'first_line', m.region ->> 'last_line')"""
-SAID = "concat(m.region #>> '{annotation,labels}', '|', m.region #>> '{annotation,description}')"
-
-DIFFERENCES = ('added', 'removed', 'moved', 'changed')
 MAX_DIFFERENCES = 200
 
 
 def compare_versions(before_id: int, after_id: int, limit: int = MAX_DIFFERENCES) -> dict:
   """
-  {counts, added: [{input, region}], removed, moved: [{input, region, was}], changed}: from a version to another, the first `limit` of each.
-  `moved`: the region of an annotation that is elsewhere now. `changed`: at the same place, with other labels or another description.
+  {counts, added: [{input, region}], removed, moved: [{input, region, was}], changed}: from a version to another (catalog.differences), the first `limit` of
+  each. Only the regions of those are read: an outline's has up to 1,000 points.
   """
-  rows = rows_of(f"""
-    WITH one AS (SELECT m.position, m.test_input_id AS input_id, {PLACE} AS place, {SAID} AS said, m.region FROM collection_members m WHERE m.version_id = :before),
-    other AS (SELECT m.position, m.test_input_id AS input_id, {PLACE} AS place, {SAID} AS said, m.region FROM collection_members m WHERE m.version_id = :after)
-    SELECT coalesce(other.input_id, one.input_id) AS input_id, one.position AS old_position, other.position, one.region AS was, other.region
-    FROM one FULL JOIN other ON other.input_id = one.input_id AND other.place = one.place
-    WHERE one.position IS NULL OR other.position IS NULL OR one.said <> other.said
-    ORDER BY coalesce(other.position, one.position)
-  """, {"before": before_id, "after": after_id})
-  found: Dict[str, List[dict]] = {name: [] for name in DIFFERENCES}
-  gone: Dict[tuple, List[dict]] = {}
-  for row in rows:
-    if row['position'] is None and (key := annotation_key(row['input_id'], row['was'])):
-      gone.setdefault(key, []).append(row)
-  moved_from = set()
-  for row in rows:
-    if row['position'] is None:
-      continue
-    if row['old_position'] is not None:
-      found['changed'].append(row)
-    elif (key := annotation_key(row['input_id'], row['region'])) and gone.get(key):
-      old = gone[key].pop()
-      moved_from.add(old['old_position'])
-      found['moved'].append({**row, 'was': old['was']})
-    else:
-      found['added'].append(row)
-  found['removed'] = [row for row in rows if row['position'] is None and row['old_position'] not in moved_from]
-  listed = {name: items[:limit] for name, items in found.items()}
+  places = catalog.members_by_place([before_id, after_id])
+  found = catalog.differences(places[before_id], places[after_id])
+  listed = {name: found[name][:limit] for name in DIFFERENCES}
+  asked = [(version_id, position) for items in listed.values() for item in items for version_id, position in zip((before_id, after_id), item) if position is not None]
+  members = {(row['version_id'], row['position']): row for row in rows_of("""
+    SELECT m.version_id, m.position, m.region, m.test_input_id FROM unnest(CAST(:versions AS integer[]), CAST(:positions AS integer[])) AS asked(version_id, position)
+    JOIN collection_members m ON m.version_id = asked.version_id AND m.position = asked.position
+  """, {"versions": [version_id for version_id, _ in asked], "positions": [position for _, position in asked]})}
   inputs = {row['id']: row for row in rows_of("""
     SELECT ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.image_width, ti.image_height FROM test_inputs ti WHERE ti.id = ANY(:ids)
-  """, {"ids": sorted({row['input_id'] for items in listed.values() for row in items})})}
-  return {
-    "counts": {name: len(items) for name, items in found.items()},
-    **{name: [{"input": inputs[row['input_id']], "region": row['was'] if name == 'removed' else row['region'],
-               **({"was": row['was']} if name in ('moved', 'changed') else {})} for row in items if row['input_id'] in inputs]
-       for name, items in listed.items()},
-  }
-
-
-def annotation_key(input_id: int, region: Any) -> Optional[tuple]:
-  annotation = region.get('annotation') if isinstance(region, dict) else None
-  return (input_id, str(annotation['id'])) if isinstance(annotation, dict) and annotation.get('id') is not None else None
+  """, {"ids": sorted({row['test_input_id'] for row in members.values()})})}
+  def said(old: Optional[int], new: Optional[int]) -> dict:
+    was, now = members.get((before_id, old), {}), members.get((after_id, new), {})
+    member = now or was
+    return {"input": inputs[member['test_input_id']], "region": member['region'], **({"was": was['region']} if was and now else {})}
+  return {"counts": {name: len(items) for name, items in found.items()}, **{name: [said(*item) for item in items] for name, items in listed.items()}}

@@ -49,9 +49,12 @@ A region's `type`. New ones come with a new type, never as a key that narrows an
 
 ### What runs get
 - `find()` gives all the types of regions, and what's said of whole inputs with `whole_inputs=True`. **Requests say `whole_inputs: true` to get those about whole inputs**: `qa` versions that don't know them don't send it, and don't get them, so that someone tagging a
-  photo doesn't stop their batches.
+  photo doesn't stop their batches. The answer says how many were left out (`whole_inputs_left_out`), and `find()` prints it: `save()` deletes what isn't given.
+  `save()` also protects them by itself: see *Saving what `find()` gave*.
 - **In `run()`, `context.annotations` has regions only**, as before: code that loops over boxes doesn't break when someone rates the photo. Those about the whole input are in
-  **`context.input_labels`**: the same objects, `region: None`. Both count in `annotations_used`' digest.
+  **`context.whole_input_annotations`**: the same objects, `region: None`. Both count in `annotations_used`' digest.
+- **Saving what `find()` gave**: for each input, `save()` deletes those an earlier `save()` made that aren't given anymore, and items of `find()` don't have those about the whole input. So for an input whose items all come from
+  `find()` without `whole_inputs=True`, the SDK sends `whole_input: false`: what's said of the whole of it stays (`whole_inputs_kept`), and `save()` says so. Lists that scripts make are complete, an empty one too: they delete as they always did.
 - `one_run_per: annotation` makes a run per region. When the chosen sets have only annotations about whole inputs, `qa batch` stops and says to leave `one_run_per` out.
 - A run about a `polygon` or a `point` or `lines`: `input_region` has the region, without `quote`. Matching with the reference's run: the annotation's id, else the same region (`area_rank`).
 - Collections: members about any region type. An annotation about the whole input is saved as its input.
@@ -59,18 +62,22 @@ A region's `type`. New ones come with a new type, never as a key that narrows an
 ## Browsing annotations: the API
 `backend/backend/api/annotations_browse.py`, SQL in `backend/backend/inputs/annotation_browse.py`. Who sees what: exactly as `POST /annotations/find`.
 
-**Filters**, on both: `project` (required), `set` (names or ids, comma-separated), `label` (repeated: one of them; `label=` empty: without any label), `type` (repeated: `bbox`, `polygon`, `point`, `interval`, `lines`, `whole`),
-`by` (who made it: user names or public ids, comma-separated; `none`: people who left), `week` (made in the week of that monday), `q` (in the labels, the description, the quote and the input's path), `folder`, `collection` (an id, its last version: on its inputs),
-`disagree=1` (what people say of a whole input when others say something else of it in the same set; "nothing to mark" is something they say), `annotation` (one, by its id). Archived sets only when `set` names them. A set or a collection that people don't see: 404.
+Every endpoint of this page reads what it's asked the same way (`backend/backend/inputs/asked.py`): lists of names or ids are `a,b` or repeated, labels only repeated (they can have commas), a set is its name (in any capitals) or its id, a
+collection its name or its id with maybe `@version`. `400 unknown_parameter` for a parameter that doesn't exist, as a mistyped filter would answer everything: endpoints older than these pages ignore them, scripts may send some. `limit` and `offset`
+out of range are refused, never clamped, and answered.
+
+**Filters**, on both: `project` (required), `sets`, `label` (one of them; `label=` empty: without any label), `type` (`bbox`, `polygon`, `point`, `interval`, `lines`, `whole`),
+`by` (who made it: user names or ids; `none`: people who left), `week` (made in the week of that day), `q` (in the labels, the description, the quote and the input's path), `folder`, `collection` (on the inputs of its last version, or of the one named),
+`disagree=1` (what people say of a whole input when others say something else of it in the same set; "nothing to mark" is something they say), `annotation` (one, by its id). Archived sets only when `sets` names them. A set or a collection that people don't see: 404.
 
 | Path | What |
 |---|---|
-| `GET /annotations?...&sort=&group_by=&limit=60&offset=0&total=0` | `{annotations: [Annotation + input: {id, public_id, name, path, database, folder, full_path, image_width, image_height, thumbnail_url, file_missing_since}], sets: [Set], total}`. `sort`: `recent`, `oldest`, `largest`, `smallest`, `label`, `input`. `group_by` (`label`, `set`, `input`): those of a group follow each other, and say how many it has, `group_count`. `limit` ≤ 200 |
-| `GET /annotations/summary?...&labels_q=&labels_sort=rare&coverage=all` | `{total, inputs, to_annotate, annotated, all_inputs, kinds, unlisted: {count, missing}, disagreements: {count, inputs}, sets: [Set + count, inputs], labels: [{label, count, inputs}] (200 most used, or least with `labels_sort=rare`), labels_total, unlabeled, types: [{type, count}], people: [{user, count}], weeks: [[monday, count]] (26 last), last_at}`. Each list ignores its own filter. `annotated`: the project's inputs with annotations in the sets filtered by, whatever the label, type, person... filtered by. With `set`, of the kinds of files these sets have annotations on (`kinds`, empty when that's all of them), unless `coverage=all`; with `collection`, that collection's inputs. `unlisted`: annotated, but not among them (their file is missing...) |
+| `GET /annotations?...&sort=&group_by=&limit=60&offset=0&total=0` | `{annotations: [Annotation + input: BriefInput], sets: [Set], total, limit, offset}`. `BriefInput`: what an input is and how to show it, `{id, public_id, database, path, name, folder, full_path, image_width, image_height, thumbnail_url, url, file_missing_since}`, wherever one comes with something else. `sort`: `recent`, `oldest`, `largest`, `smallest`, `label`, `input`. `group_by` (`label`, `set`, `input`): those of a group follow each other, and say how many it has, `group_count`. `limit` ≤ 200 |
+| `GET /annotations/summary?...&labels_q=&labels_sort=rare&coverage=all` | `{total, inputs, coverage: {annotated, of, all_inputs, kinds}, unlisted: {count, missing_files}, disagreements: {count, inputs}, sets: [Set + count, inputs], labels: [{label, count, inputs}] (200 most used, or least with `labels_sort=rare`), labels_total, unlabeled, types: [{type, count}], people: [{user, count}], weeks: [{week: its monday, count}] (26 last), last_at}`. Each list ignores its own filter. `coverage.annotated`: the project's inputs with annotations in the sets filtered by, whatever the label, type, person... filtered by. With `sets`, of the kinds of files these sets have annotations on (`kinds`, empty when that's all of them), unless `coverage=all`; with `collection`, that collection's inputs. `unlisted`: annotated, but not among them (their file is missing...) |
 
-`GET /inputs?without_annotations=1`: the inputs with none, in the `annotation_set` and with the `label` asked if any: what's left to annotate. Not with `has_annotations`. `kind=text,audio`: only these kinds of files. Its inputs, and a collection's, have `disagreements: [{set_id, said: [{by, labels}]}]` where people disagree.
+`GET /inputs?without_annotations=1`: the inputs with none, in the `annotation_set` and with the `label` asked if any: what's left to annotate. Not with `has_annotations`. `kind=text,audio`: only these kinds of files. Its inputs, and a collection's, have `disagreements: [{set_id, said: [{user, labels}]}]` where people disagree.
 
-The page's address has the same names, with `unlabeled=1` for `label=`, `group=` for `group_by=`, and how it looks: `tiles=s|m|l`, `whole=1`, `annotation=<the one opened>`, `view=sets`. `coverage=all`: any kind of file is left to annotate. With `disagree=1` it's grouped by input.
+The page's address has the same names, with `set=` for `sets=`, `unlabeled=1` for `label=`, `group=` for `group_by=`, and how it looks: `tiles=s|m|l`, `uncropped=1`, `annotation=<the one opened>`, `view=sets`. `coverage=all`: any kind of file is left to annotate. With `disagree=1` it's grouped by input.
 
 Not a materialized view. The page people open first (the latest or the oldest, filtered by sets or a week only) is read in the order of an index, a few ms whatever the size; the other orders and filters read every
 annotation of the sets once per page. `total=0`: not counted (null), what the web app asks for the pages after the first. A summary first groups the annotations that all its lists count the same (`cells_sql`), and what took
@@ -81,17 +88,17 @@ over 0.5 s is kept in Redis until an annotation, a set or an input of the projec
 
 | Path | What |
 |---|---|
-| `GET /collections?...&covers=4` | each with `covers`, up to that many of its members, spread over the version: `[{input: Input, region}]`, and `last_run: {at}` or null. One query for all the collections |
+| `GET /collections?...&covers=4` | each with `covers`, up to that many of its members, spread over the version: `[{input: BriefInput, region}]`, and `last_run: {at}` or null. One query for all the collections |
 | `GET /collections/<id>/summary?version=&...` | `{version, inputs, members, regions, region_inputs, kinds: [{kind: image, video, audio, text, folder or other, count}], location, here, folders: [{folder, name, count}], metadata: [as in GET /inputs], annotations: {annotated, of, labels: [{label, count}]}, region_types: [{type, count}], region_labels: [{label, count}], missing_files, never_run}` |
 | `GET /collections/<id>/inputs?version=&...` | its members, with the same filters |
-| `GET /collections/<id>/batches?limit=&before=` | `{batches: [{id, public_id, label, project, commit, branch, message, user, at, runs, pending, failed, deleted, versions}], next}`: those that ran on it, the latest first. `next` is the next page's `before`. A page looks at 1,000 batches at most, other projects' too: it can be empty and have a `next` |
-| `GET /collections/<id>/compare?from=&to=` | `{from, to, counts, added, removed, moved, changed}`, any two versions. `moved`: the same annotation elsewhere in its input, `was` is where. `changed`: other labels or description |
+| `GET /collections/<id>/batches?limit=&before=` | `{batches: [{id, public_id, label, project, commit, branch, message, user_name, committer_name, last_run_at, runs, pending, failed, deleted, versions}], next}`: those that ran on it, the latest first. `next` is the next page's `before`, encrypted: the last batch looked at can be of a project people don't see. A page looks at 1,000 batches at most, other projects' too: it can be empty and have a `next` |
+| `GET /collections/<id>/compare?from=&to=` | `{from, to, counts, added, removed, moved, changed}`, any two versions. `moved`: the same annotation elsewhere in its input, `was` is where. `changed`: other labels or description. Their `input` is a `BriefInput` |
 | `POST /collections/<id>/versions {restore: 2, base_version, notes}` | saves the inputs of @2 as a new version. `400 nothing_changed` when they are the latest's, whatever their order |
 
 **Filters** of the summary and the inputs: `q`, `folder`, `meta`, `kind=text,audio`, `missing=only`, `never_run=1`, `region_label`, and for the annotations of the inputs `annotation_set`, `label`, `has_annotations=1` or `without_annotations=1`.
 Each list of the summary ignores its own filter. `region_types` ignores them all: it's for the code that reads the regions.
 
-On 50,000 inputs the summary takes about 1.5 s, so the page doesn't wait for it; on 500, 35 ms.
+On 50,000 inputs the summary takes 2 to 3.5 s, and 6 to 8 s filtered by an annotation's label, so the page doesn't wait for it. Two versions of 50,000 inputs are compared in 0.2 to 0.6 s, 1.5 s when each is an outline.
 
 ## Web app
 - **Annotations** (`/<project>/annotations`): what there is (counts, coverage, activity), filters by set, label, type and person on the left, and the regions themselves, cut out of their input: a gallery. Opening one opens its input with it selected.

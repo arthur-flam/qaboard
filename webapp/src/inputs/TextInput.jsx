@@ -13,13 +13,14 @@ import { NonIdealState } from "../components/states";
 import { is_typing } from "../components/HelpSheet";
 import MonacoEditor, { preloadMonaco } from "../components/MonacoEditor";
 import { usePrefsStore } from "../stores/prefs";
-import { alt_key } from "../utils/keyNames";
 import { lines_words } from "../utils/runArea";
 import {
-  at_line, between, end_by, has_changed, in_file, in_part, lines_of, moved_by, next_at_line, quote_of, step_region,
+  at_line, between, has_changed, in_file, in_part, lines_of, next_at_line, quote_of, step_region,
 } from "./textLines";
 import { FindFurther, TextHead, useFindFurther } from "./TextHead";
+import { command_of } from "./textKeys";
 import { useLineMarks } from "./useLineMarks";
+import { useLineMoves } from "./useLineMoves";
 import { useTextWindow } from "./useTextWindow";
 import { is_over } from "./waitingKeys";
 import { TableCurves, useCurves } from "./TableCurves";
@@ -54,10 +55,6 @@ const options = {
   stickyScroll: { enabled: false },
   guides: { indentation: false },
 };
-
-const next_line = { ArrowUp: -1, ArrowDown: 1 };
-// a move with the keys is saved once people stop
-const nudge_delay = 600;
 
 // size: the file's, when it's known. editing: useAnnotationEditor's `viewer`, or nothing where lines aren't annotated
 export const TextInput = ({ url, name, size, editing }) => {
@@ -96,8 +93,6 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
   // the pointer is still selecting
   const [picking, setPicking] = useState(false);
   const [hint, setHint] = useState(null);
-  // an annotation being moved, before it's saved: {id, first_line, last_line}
-  const [draft, setDraft] = useState(null);
   // where the selection started, and where it goes on, with the keys: a line each
   const anchor = useRef(null);
   // people went to a line: R is for it
@@ -112,9 +107,11 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
   if (lines_picked_in !== lines) {
     setLinesPickedIn(lines);
     setPicked(null);
-    setDraft(null);
   }
 
+  // as it's saved: its lines in the file
+  const with_quote = range => ({ ...in_file(range, offset), quote: quote_of(lines, range.first_line, range.last_line) });
+  const { draft, nudge, flush, edge_props } = useLineMoves({ editor, root, lines, line_height: options.lineHeight, regions: editableRegions, with_quote, onChange: onRegionChange });
   const regions = useMemo(() => editableRegions.map(region => draft?.id === region.id ? { ...region, ...draft } : in_part(region, offset)), [editableRegions, draft, offset]);
   const here = useMemo(() => regions.filter(region => region.first_line <= count && region.last_line >= 1), [regions, count]);
   const selected = regions.find(region => region.id === selectedRegion) ?? null;
@@ -181,8 +178,6 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
     anchor.current = null;
     setPicked(null);
   };
-  // as it's saved: its lines in the file
-  const with_quote = range => ({ ...in_file(range, offset), quote: quote_of(lines, range.first_line, range.last_line) });
   const annotate = (range, how) => {
     if (!onRegionCreate || !range) return;
     onRegionCreate({ type: 'lines', ...with_quote(range) }, how);
@@ -211,61 +206,6 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
     const last = Math.min(region.last_line, count);
     if (always) editor.revealLinesInCenter(region.first_line, last);
     else editor.revealLinesInCenterIfOutsideViewport(region.first_line, last);
-  };
-
-  // -- Moving the one selected: with the keys, or its edges
-  const change = (id, next) => {
-    const region = editableRegions.find(r => r.id === id);
-    if (region && (region.first_line !== next.first_line || region.last_line !== next.last_line)) onRegionChange?.(id, next);
-  };
-  const timer = useRef(null);
-  // what the keys moved and isn't saved yet: {id, next}, its lines in the file and their text. Another part can show by then
-  const moved = useRef(null);
-  const flush = () => {
-    if (!moved.current) return;
-    clearTimeout(timer.current);
-    const { id, next } = moved.current;
-    moved.current = null;
-    change(id, next);
-    setDraft(null);
-  };
-  const nudge = (step, resizes) => {
-    const range = (resizes ? end_by : moved_by)(selected, step, count);
-    setDraft({ id: selected.id, ...range });
-    moved.current = { id: selected.id, next: with_quote(range) };
-    editor.revealLine(resizes || step > 0 ? range.last_line : range.first_line);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => latest.current.flush(), nudge_delay);
-  };
-  const edge_props = which => {
-    const move = event => {
-      if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-      const box = root.current.querySelector('.monaco-editor').getBoundingClientRect();
-      // further than what shows: it scrolls
-      if (event.clientY > box.bottom - 16) editor.setScrollTop(editor.getScrollTop() + 20);
-      if (event.clientY < box.top + 16) editor.setScrollTop(editor.getScrollTop() - 20);
-      // the edge goes between the two lines it's the nearest to
-      const y = Math.max(box.top + 4, Math.min(event.clientY + (which === 'first' ? 1 : -1) * options.lineHeight / 2, box.bottom - 4));
-      const line = editor.getTargetAtClientPoint(box.left + editor.getLayoutInfo().contentLeft + 4, y)?.position?.lineNumber;
-      if (!line) return;
-      setDraft(which === 'first'
-        ? { id: selected.id, first_line: Math.min(line, selected.last_line), last_line: selected.last_line }
-        : { id: selected.id, first_line: selected.first_line, last_line: Math.max(line, selected.first_line) });
-    };
-    return {
-      className: styles.edge,
-      title: `Drag to change the ${which} line (${which === 'first' ? `${alt_key}+↑ ↓ moves it` : `${alt_key}+Shift+↑ ↓`})`,
-      onPointerDown: event => {
-        event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
-      },
-      onPointerMove: move,
-      onPointerUp: () => {
-        if (draft) change(draft.id, with_quote({ first_line: draft.first_line, last_line: draft.last_line }));
-        setDraft(null);
-      },
-      onPointerCancel: () => setDraft(null),
-    };
   };
 
   // -- Monaco's events
@@ -306,94 +246,65 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
 
   // -- Keys. => whether it was for this
   const onKey = event => {
-    const { key } = event;
-    const alt_gr = event.getModifierState?.('AltGraph');
-    if ((event.ctrlKey || event.metaKey) && !alt_gr) {
-      const letter = key.toLowerCase();
-      if (event.altKey) return false;
-      if (letter === 'f' && !event.shiftKey) {
-        editor.focus();
-        editor.getAction('actions.find')?.run();
-        return true;
-      }
-      const act = letter === 'z' ? (event.shiftKey ? onRedo : onUndo) : letter === 'y' && !event.metaKey ? onRedo : null;
+    const command = command_of(event, {
+      picked: !!picked, is_selected: selectedRegion !== null, can_edit, can_move, went: went.current, selects: !!onRegionSelect, creates: !!onRegionCreate,
+      has_before: part.can_move && offset > 0, has_after: part.can_move && truncated, is_finding,
+    });
+    if (!command) return false;
+    const [name, value, more] = command;
+    const line = editor.getPosition().lineNumber;
+    const go = to => {
+      went.current = true;
+      goTo(to);
+      editor.revealLine(editor.getPosition().lineNumber);
+    };
+    const show = part_of_file => {
+      went.current = true;
+      flush();
+      part_of_file();
+    };
+    // what was moved first: that's what people undo
+    const undo = act => {
       if (!act) return false;
       flush();
       act();
       return true;
-    }
-    const step = next_line[key];
-    if (step && event.altKey) {
-      if (!can_move) return false;
-      nudge(step, event.shiftKey);
-      return true;
-    }
-    if (event.altKey && !alt_gr) return false;
-    if (step && event.shiftKey) {
-      const { from, to } = anchor.current ?? {};
-      const line = editor.getPosition().lineNumber;
-      went.current = true;
-      if (from) pick(from, Math.max(1, Math.min(to + step, count)));
-      else pick(line, line);
-      return true;
-    }
-    if (step || (!event.shiftKey && (key === 'Home' || key === 'End'))) {
-      went.current = true;
-      if (part.can_move && (key === 'Home' ? offset > 0 : key === 'End' && truncated)) {
-        flush();
-        (key === 'Home' ? part.goToStart : part.goToEnd)();
-        return true;
-      }
-      goTo(key === 'Home' ? 1 : key === 'End' ? count : (anchor.current?.to ?? editor.getPosition().lineNumber) + step);
-      editor.revealLine(editor.getPosition().lineNumber);
-      return true;
-    }
-    if (key === ' ') {
-      const { height } = editor.getLayoutInfo();
-      editor.setScrollTop(editor.getScrollTop() + (event.shiftKey ? -1 : 1) * (height - 40));
-      return true;
-    }
-    if (key === 'Escape') {
-      if (is_finding) editor.trigger('keys', 'closeFindWidget');
-      else if (picked) goTo(picked.last_line);
-      else if (selectedRegion !== null) onRegionSelect?.(null);
-      else return false;
-      return true;
-    }
-    if (!onRegionSelect) return false;
-    if (key === '[' || key === ']') {
-      const region = step_region(part.can_move ? regions : here, selectedRegion, key === '[' ? -1 : 1, editor.getPosition().lineNumber);
-      if (!region) return false;
-      select(region);
-      return true;
-    }
-    if (event.shiftKey && key !== 'R') return false;
-    if (/^[1-9]$/.test(key)) {
-      if (event.repeat) return false;
-      if (picked && onRegionCreate) {
-        annotate(picked, { label_key: Number(key) });
-        return true;
-      }
-      return onRegionLabelKey?.(Number(key)) === true;
-    }
-    if (key.toLowerCase() === 'r' && onRegionCreate) {
-      if (event.repeat) return true;
-      const line = editor.getPosition().lineNumber;
-      if (picked) annotate(picked);
-      else if (went.current && selectedRegion === null) annotate({ first_line: line, last_line: line });
-      else say_how();
-      return true;
-    }
-    if (key === 'Enter' && (picked || can_edit)) {
-      if (picked) annotate(picked);
-      else onRegionEdit?.(selectedRegion);
-      return true;
-    }
-    if ((key === 'Delete' || key === 'Backspace') && can_edit && !picked) {
-      onRegionDelete?.(selectedRegion);
-      return true;
-    }
-    return false;
+    };
+    const done = {
+      nothing: () => {},
+      find: () => { editor.focus(); editor.getAction('actions.find')?.run(); },
+      close_find: () => editor.trigger('keys', 'closeFindWidget'),
+      undo: () => undo(onUndo),
+      redo: () => undo(onRedo),
+      move: () => nudge(selected, value, more),
+      pick_next: () => {
+        const { from, to } = anchor.current ?? {};
+        went.current = true;
+        if (from) pick(from, Math.max(1, Math.min(to + value, count)));
+        else pick(line, line);
+      },
+      go_by: () => go((anchor.current?.to ?? line) + value),
+      go_first: () => go(1),
+      go_last: () => go(count),
+      show_start: () => show(part.goToStart),
+      show_end: () => show(part.goToEnd),
+      scroll: () => editor.setScrollTop(editor.getScrollTop() + value * (editor.getLayoutInfo().height - 40)),
+      unpick: () => goTo(picked.last_line),
+      unselect: () => onRegionSelect?.(null),
+      select_next: () => {
+        const region = step_region(part.can_move ? regions : here, selectedRegion, value, line);
+        if (!region) return false;
+        select(region);
+      },
+      annotate: () => annotate(picked),
+      annotate_as: () => annotate(picked, { label_key: value }),
+      annotate_line: () => annotate({ first_line: line, last_line: line }),
+      say_how,
+      label: () => onRegionLabelKey?.(value) === true,
+      edit: () => onRegionEdit?.(selectedRegion),
+      delete: () => onRegionDelete?.(selectedRegion),
+    }[name]();
+    return done !== false;
   };
   const onKeyDown = event => {
     const target = event.target;
@@ -449,12 +360,6 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
       window.removeEventListener('pointerup', up);
     };
   }, []);
-  // another part, whatever showed it, another version of the file, or the viewer closes: what was moved is saved
-  useEffect(() => {
-    const now = latest.current;
-    return () => now.flush();
-  }, [lines]);
-
   // selected elsewhere, in the panel: seen here
   const shown = useRef(null);
   useEffect(() => {
@@ -523,8 +428,8 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
         }}
       />
       {can_move && !picked && <>
-        <div ref={first_edge} {...edge_props('first')} aria-hidden/>
-        <div ref={last_edge} {...edge_props('last')} aria-hidden/>
+        <div ref={first_edge} {...edge_props(selected, 'first')} aria-hidden/>
+        <div ref={last_edge} {...edge_props(selected, 'last')} aria-hidden/>
       </>}
       {at && !picking && !draft && <div ref={over} className={styles.over}>
         {picked

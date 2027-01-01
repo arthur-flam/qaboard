@@ -1,6 +1,6 @@
 // The Annotations page's address, and what it asks the server (backend/backend/api/annotations_browse.py):
 //   /<project>/annotations?set=<names or ids>&label=<label>&label=..&unlabeled=1&type=bbox&by=<user names or ids>&week=<monday>&q=&folder=&collection=<id>&disagree=1
-//     &coverage=all&sort=&group=label|set|input&tiles=s|l&whole=1&annotation=<the one opened>&view=sets
+//     &coverage=all&sort=&group=label|set|input&tiles=s|l&uncropped=1&annotation=<the one opened>&view=sets
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import { http } from "../../api/http";
@@ -32,7 +32,7 @@ const ids = value => list(value).flatMap(text => text.split(',')).filter(Boolean
 const one_of = (value, choices, otherwise) => Object.hasOwn(choices, value ?? '') ? value ?? '' : otherwise;
 
 export const defaults = {
-  set: '', label: '', unlabeled: '', type: '', by: '', week: '', q: '', folder: '', collection: '', disagree: '', coverage: '', sort: 'recent', group: '', tiles: 'm', whole: '', annotation: '',
+  set: '', label: '', unlabeled: '', type: '', by: '', week: '', q: '', folder: '', collection: '', disagree: '', coverage: '', sort: 'recent', group: '', tiles: 'm', uncropped: '', annotation: '',
 };
 // What clears the filters: how people look at the regions stays
 export const no_filters = { set: '', label: '', unlabeled: '', type: '', by: '', week: '', q: '', folder: '', collection: '', disagree: '' };
@@ -54,7 +54,7 @@ export const view_from_query = query => ({
   // people's opinions of a file, side by side
   group: one_of(query.group, groupings, '') || (query.disagree === '1' ? 'input' : ''),
   tiles: one_of(query.tiles, { s: 1, m: 1, l: 1 }, 'm'),
-  whole: query.whole === '1',
+  uncropped: query.uncropped === '1',
   // what's left to annotate is of any kind of file, not only of those the set has
   every_kind: query.coverage === 'all',
 });
@@ -73,7 +73,7 @@ export const manage_sets_path = project => annotations_path(project, { view: 'se
 
 const params_of = (project, f) => ({
   project,
-  set: f.sets.join(',') || undefined,
+  sets: f.sets.join(',') || undefined,
   label: f.labels.length || f.unlabeled ? [...f.labels, ...(f.unlabeled ? [''] : [])] : undefined,
   type: f.types.length ? f.types : undefined,
   by: f.by.join(',') || undefined,

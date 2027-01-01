@@ -11,7 +11,7 @@ import {
   default_draw_group, drawable_groups, listed_groups, sharing_words, is_narrower, other_annotators, OWN_GROUP, annotation_region, to_input_pixels, clean_labels, said_fields, annotation_changes, from_annotation,
   describe_change, same_aspect, method_label, input_size, is_saved_id, temporary_id, is_group_visible, disagreements_of,
 } from '../annotations';
-import { annotation_frame } from '../useAnnotationEditor';
+import { annotation_frame } from '../useShownFile';
 import { relabel } from '../picked';
 import { member_key, member_of, next_members, key_of_member } from '../api';
 import { crop_view } from '../InputGrid';
@@ -182,7 +182,7 @@ describe('helpers', () => {
     // in another order
     expect(disagreements_of([says(1, 1, ['a', 'b']), says(1, 2, ['b', 'a'])])).toEqual([]);
     expect(disagreements_of([says(1, 1, ['good']), says(1, 2, ['nothing to mark'])])).toEqual([
-      { set_id: 1, said: [{ by: { id: 1 }, labels: ['good'] }, { by: { id: 2 }, labels: ['nothing to mark'] }] },
+      { set_id: 1, said: [{ user: { id: 1 }, labels: ['good'] }, { user: { id: 2 }, labels: ['nothing to mark'] }] },
     ]);
   });
 

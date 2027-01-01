@@ -4,6 +4,7 @@ What the Annotations page shows (backend/inputs/annotation_browse.py): the filte
 import pytest
 
 from .test_annotations_sharing import world  # noqa: F401
+from .test_openapi import differences
 
 BOX = {"x": 1, "y": 2, "w": 3, "h": 4, "image_width": 100, "image_height": 80}
 
@@ -57,7 +58,7 @@ def test_filters_and_orders(annotated):
     # the most used labels first, those without any last
     ('group_by=label', ['large', 'small', 'point', 'bobs', 'photo']),
     ('group_by=input&sort=oldest', ['small', 'bobs', 'large', 'point', 'photo']),
-    (f'set={cars}', ['point', 'large', 'small']),
+    (f'sets={cars}', ['point', 'large', 'small']),
     ('label=car&label=bike', ['point', 'large', 'small']),
     ('label=', ['photo']),
     ('label=&label=sign', ['bobs', 'photo']),
@@ -67,8 +68,10 @@ def test_filters_and_orders(annotated):
     ('by=aaaaaaaaaaaaaaaa', []),
     ('by=none', []),
     # links written by hand
-    ('set=labels/cars', ['point', 'large', 'small']),
-    (f'set=labels/cars,{cars}&by=alice', ['point', 'large', 'small']),
+    ('sets=labels/cars', ['point', 'large', 'small']),
+    (f'sets=labels/cars,{cars}&by=alice', ['point', 'large', 'small']),
+    (f'sets=Labels/Cars&sets={cars}&by=alice&by=bob', ['point', 'large', 'small']),
+    ('type=whole,point', ['photo', 'point']),
     (f'by=bob,{alice_id}&type=bbox', ['bobs', 'large', 'small']),
     ('by=nobody.here', []),
     # words anywhere: labels, description, path. % is a percent sign
@@ -83,7 +86,8 @@ def test_filters_and_orders(annotated):
   ):
     assert names(annotated, query) == expected, query
   assert [a['group_count'] for a in browse(annotated['alice'], 'group_by=label')['annotations']] == [2, 2, 1, 1, 1]
-  page = browse(annotated['alice'], f'set={cars}&limit=1')
+  page = browse(annotated['alice'], f'sets={cars}&limit=1')
+  assert (page['limit'], page['offset']) == (1, 0) and not differences('BriefInput', page['annotations'][0]['input']) and 'data' not in page['annotations'][0]['input']
   assert (page['total'], [s['name'] for s in page['sets']]) == (3, ['labels/cars'])
   assert {key: page['annotations'][0]['input'][key] for key in ('id', 'name', 'full_path')} == {"id": annotated['y.png'], "name": "y.png", "full_path": "/data/y.png"}
 
@@ -93,11 +97,11 @@ def test_names_come_before_ids(annotated):
   from backend.database import db_session
   from backend.models import User
   alice, cars, alice_id = annotated['alice'], annotated['made']['cars'], annotated['made']['small']['created_by']['id']
-  assert names(annotated, f"set={cars['id']}") == ['point', 'large', 'small'] and names(annotated, f'by={alice_id}&type=point') == ['point']
+  assert names(annotated, f"sets={cars['id']}") == ['point', 'large', 'small'] and names(annotated, f'by={alice_id}&type=point') == ['point']
   named = alice.post('/api/v1/annotation-sets', json={"project": "optics/denoise", "name": str(cars['id'])}).get_json()
   assert named['name'] == str(cars['id']) and named['id'] != cars['id']
-  assert names(annotated, f"set={cars['id']}") == [] and names(annotated, f"set={cars['public_id']}") == ['point', 'large', 'small']
-  assert names(annotated, f"set={cars['id']},{cars['public_id']}") == ['point', 'large', 'small']
+  assert names(annotated, f"sets={cars['id']}") == [] and names(annotated, f"sets={cars['public_id']}") == ['point', 'large', 'small']
+  assert names(annotated, f"sets={cars['id']},{cars['public_id']}") == ['point', 'large', 'small']
   User.query.filter_by(user_name='bob').one().user_name = str(alice_id)
   db_session.commit()
   assert names(annotated, f'by={alice_id}') == ['bobs']
@@ -134,17 +138,43 @@ def test_a_slow_summary_is_kept_until_an_annotation_changes(annotated, monkeypat
   assert summary()['total'] == 1
 
 
+def test_nothing_is_locked_while_files_are_read(annotated, monkeypatch):
+  """The size of an image that nobody looked at is read from its file, on a storage that can hang: migrations of these tables would wait, then everyone"""
+  from backend.database import engine
+  from sqlalchemy import text
+  alice, y = annotated['alice'], annotated['y.png']
+  alice.post(f'/api/v1/inputs/{y}/annotations', json={"project": "optics/denoise", "region": {"type": "point", "x": 1, "y": 1}})
+  with engine.begin() as connection:
+    connection.execute(text("UPDATE annotations SET region = region - 'image_width' - 'image_height' WHERE region IS NOT NULL"))
+    connection.execute(text("UPDATE test_inputs SET image_width = NULL, image_height = NULL"))
+  locked = []
+  def image_size(path):
+    with engine.connect() as connection:
+      locked.append(connection.execute(text("""
+        SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation JOIN pg_database d ON d.oid = l.database
+        WHERE d.datname = current_database() AND c.relname IN ('annotations', 'annotation_sets', 'test_inputs', 'collections', 'outputs') AND l.pid <> pg_backend_pid()
+      """)).scalar())
+    return 640, 480
+  monkeypatch.setattr('backend.thumbnails.image_size', image_size)
+  monkeypatch.setattr('backend.api.inputs.readable_file', lambda url: (__file__, None))
+  monkeypatch.setattr('backend.api.inputs.probes_failed', set())
+  sizes = {a['input']['name']: (a['input']['image_width'], a['input']['image_height']) for a in browse(alice)['annotations']}
+  assert sizes == {'x.png': (640, 480), 'y.png': (640, 480)} and locked == [0, 0]
+  # recorded: the next pages have them
+  assert browse(alice) and len(locked) == 2
+
+
 def test_each_list_ignores_its_own_filter(annotated):
   cars = annotated['made']['cars']
   counts = lambda rows, key: {row[key]: row['count'] for row in rows}
   everything = browse(annotated['alice'], path='/summary')
-  assert [everything[key] for key in ('total', 'inputs', 'to_annotate', 'annotated', 'labels_total', 'unlabeled')] == [5, 2, 2, 2, 4, 1]
+  assert [everything[key] for key in ('total', 'inputs', 'coverage', 'labels_total', 'unlabeled')] == [5, 2, {'annotated': 2, 'of': 2, 'all_inputs': 2, 'kinds': []}, 4, 1]
   assert everything['labels'][0] == {"label": "car", "count": 2, "inputs": 2}
-  assert (len(everything['weeks']), everything['weeks'][-1][1]) == (26, 5)
+  assert (len(everything['weeks']), everything['weeks'][-1]['count']) == (26, 5)
   assert everything['last_at'] == annotated['made']['bobs']['created_at']
   assert browse(annotated['alice'], 'label=no-such-label', path='/summary')['last_at'] is None
 
-  one = browse(annotated['alice'], f"set={cars['id']}&label=car&week={everything['weeks'][-1][0]}", path='/summary')
+  one = browse(annotated['alice'], f"sets={cars['id']}&label=car&week={everything['weeks'][-1]['week']}", path='/summary')
   assert (one['total'], one['inputs']) == (2, 2)
   # with the label, in every set. In the set, every label
   assert counts(one['sets'], 'id') == {cars['id']: 2}
@@ -160,19 +190,19 @@ def test_each_list_ignores_its_own_filter(annotated):
 def test_who_sees_what(annotated):
   # from bob's project: only what's on its inputs
   assert names(annotated, client='bob', project='mobile/night') == ['bobs', 'small']
-  assert browse(annotated['bob'], project='mobile/night', path='/summary')['to_annotate'] == 1
+  assert browse(annotated['bob'], project='mobile/night', path='/summary')['coverage']['of'] == 1
   assert annotated['bob'].get('/api/v1/annotations?project=optics/denoise').status_code in (403, 404)
   cars = annotated['made']['cars']['public_id']
   change = lambda **fields: annotated['alice'].patch(f'/api/v1/annotation-sets/{cars}', json={"project": "optics/denoise", **fields}).status_code == 200
   # archived: only by name
   assert change(archived=True)
-  assert names(annotated) == ['bobs', 'photo'] and names(annotated, f'set={cars}') == ['point', 'large', 'small']
+  assert names(annotated) == ['bobs', 'photo'] and names(annotated, f'sets={cars}') == ['point', 'large', 'small']
   assert change(archived=False) and change(visibility='personal')
   assert names(annotated, client='bob', project='mobile/night') == ['bobs']
-  hidden = annotated['bob'].get(f'/api/v1/annotations/summary?project=mobile/night&set={cars}')
+  hidden = annotated['bob'].get(f'/api/v1/annotations/summary?project=mobile/night&sets={cars}')
   assert (hidden.status_code, hidden.get_json()['reason'], 'labels/cars' in hidden.get_json()['error']) == (404, 'annotation_set_not_found', False)
   # its name answers like one that no set has
-  by_name = [annotated['bob'].get(f'/api/v1/annotations?project=mobile/night&set={name}') for name in ('labels/cars', 'labels/none')]
+  by_name = [annotated['bob'].get(f'/api/v1/annotations?project=mobile/night&sets={name}') for name in ('labels/cars', 'labels/none')]
   assert [(a.status_code, a.get_json()['error'].replace('labels/none', 'labels/cars')) for a in by_name] == [(404, by_name[0].get_json()['error'])] * 2
 
 
@@ -181,6 +211,13 @@ def test_the_inputs_of_a_collection(annotated):
   made = alice.post('/api/v1/collections', json={**project, "name": "night", "inputs": [annotated['y.png']], "shared": False}).get_json()
   assert names(annotated, f"collection={made['public_id']}") == ['photo', 'point', 'large']
   assert annotated['bob'].get(f"/api/v1/annotations?project=mobile/night&collection={made['public_id']}").status_code == 404
+  # its versions, by its name or its id
+  assert alice.post(f"/api/v1/collections/{made['id']}/versions", json={"base_version": 1, "inputs": [annotated['x.png']]}).status_code == 201
+  for ref, expected in (('night', ['bobs', 'small']), ('night@1', ['photo', 'point', 'large']), (f"{made['public_id']}@1", ['photo', 'point', 'large']), ('night@latest', ['bobs', 'small'])):
+    assert names(annotated, f'collection={ref}') == expected, ref
+  for ref, reason in (('night@3', 'version_not_found'), ('evening', 'collection_not_found')):
+    answer = alice.get(f'/api/v1/annotations?project=optics/denoise&collection={ref}')
+    assert (answer.status_code, answer.get_json()['reason']) == (404, reason)
 
 
 def test_inputs_without_annotations(annotated):
@@ -191,8 +228,8 @@ def test_inputs_without_annotations(annotated):
   assert paths(f'without_annotations=1&annotation_set={cars}&label=bike') == ['x.png']
   assert annotated['alice'].delete(f"/api/v1/annotations/{annotated['made']['small']['id']}?version=1&project=optics/denoise").status_code == 200
   assert paths(f'without_annotations=1&annotation_set={cars}') == ['x.png']
-  left = browse(annotated['alice'], f'set={cars}', path='/summary')
-  assert (left['to_annotate'], left['annotated']) == (2, 1)
+  left = browse(annotated['alice'], f'sets={cars}', path='/summary')['coverage']
+  assert (left['of'], left['annotated']) == (2, 1)
   assert annotated['alice'].get('/api/v1/inputs?project=optics/denoise&without_annotations=1&has_annotations=1').status_code == 400
 
 
@@ -210,12 +247,12 @@ def test_what_is_left_is_of_the_kinds_of_the_set(annotated):
     db_session.execute(text("INSERT INTO input_projects (project_id, test_input_id, runs, first_run_at, last_run_at) VALUES ('optics/denoise', :i, 0, now(), now())"), {"i": input_id})
   db_session.commit()
   replies = alice.post('/api/v1/annotation-sets', json={**project, "name": "replies"}).get_json()['public_id']
-  coverage = lambda query: [browse(alice, query, path='/summary')[key] for key in ('to_annotate', 'annotated', 'all_inputs', 'kinds')]
+  coverage = lambda query: [browse(alice, query, path='/summary')['coverage'][key] for key in ('of', 'annotated', 'all_inputs', 'kinds')]
   # nothing says yet what it's about
-  assert coverage(f'set={replies}') == [5, 0, 5, []]
+  assert coverage(f'sets={replies}') == [5, 0, 5, []]
   assert alice.post(f'/api/v1/inputs/{ids[0]}/annotations', json={**project, "set": replies, "region": None, "labels": ["good"]}).status_code == 201
-  assert coverage(f'set={replies}') == [2, 1, 5, ['text']]
-  assert coverage(f'set={replies}&coverage=all') == [5, 1, 5, []]
+  assert coverage(f'sets={replies}') == [2, 1, 5, ['text']]
+  assert coverage(f'sets={replies}&coverage=all') == [5, 1, 5, []]
   assert coverage('') == [5, 3, 5, []]
   paths = lambda query: [i['path'] for i in alice.get(f'/api/v1/inputs?project=optics/denoise&{query}').get_json()['inputs']]
   assert paths(f'annotation_set={replies}&without_annotations=1&kind=text') == ['B.LOG']
@@ -223,16 +260,16 @@ def test_what_is_left_is_of_the_kinds_of_the_set(annotated):
   assert alice.get('/api/v1/inputs?project=optics/denoise&kind=sculpture').status_code == 400
   # a collection has what people chose, of any kind
   night = alice.post('/api/v1/collections', json={**project, "name": "night", "inputs": [annotated['y.png'], ids[0], ids[1]], "shared": False}).get_json()['public_id']
-  assert coverage(f'set={replies}&collection={night}') == [3, 1, 3, []]
-  assert coverage(f'set={replies}&collection={night}&folder=/data/none') == [0, 0, 0, []]
+  assert coverage(f'sets={replies}&collection={night}') == [3, 1, 3, []]
+  assert coverage(f'sets={replies}&collection={night}&folder=/data/none') == [0, 0, 0, []]
   # annotated, and not listed: its file is gone
-  assert browse(alice, path='/summary')['unlisted'] == {"count": 0, "missing": 0}
+  assert browse(alice, path='/summary')['unlisted'] == {"count": 0, "missing_files": 0}
   db_session.execute(text("UPDATE test_inputs SET file_missing_since = now() WHERE id = :i"), {"i": annotated['x.png']})
   db_session.commit()
   gone = browse(alice, path='/summary')
-  assert (gone['inputs'], gone['annotated'], gone['unlisted']) == (3, 2, {"count": 1, "missing": 1})
+  assert (gone['inputs'], gone['coverage']['annotated'], gone['unlisted']) == (3, 2, {"count": 1, "missing_files": 1})
   # other filters: the numbers aren't about the same things
-  assert browse(alice, 'label=car', path='/summary')['unlisted'] == {"count": 0, "missing": 0}
+  assert browse(alice, 'label=car', path='/summary')['unlisted'] == {"count": 0, "missing_files": 0}
 
 
 def test_people_disagree(annotated):
@@ -261,16 +298,16 @@ def test_people_disagree(annotated):
   assert disagree('group_by=input&sort=oldest') == [["good"], ["night"], ["nothing to mark"]]
   assert summary()['disagreements'] == {"count": 3, "inputs": 1} and summary('label=good')['disagreements'] == {"count": 1, "inputs": 1}
   assert [row['label'] for row in summary('disagree=1')['labels']] == ['good', 'night', 'nothing to mark']
-  assert disagree('by=root') == [["nothing to mark"]] and disagree(f'set={sets[1]}') == [] and disagree('q=night') == [["night"]]
+  assert disagree('by=root') == [["nothing to mark"]] and disagree(f'sets={sets[1]}') == [] and disagree('q=night') == [["night"]]
   [said] = tiles()['x.png']
-  assert said['set_id'] == sets[0] and [(o['by']['user_name'], o['labels']) for o in said['said']] == [('alice', ['good', 'night']), ('root', ['nothing to mark'])]
+  assert said['set_id'] == sets[0] and [(o['user']['user_name'], o['labels']) for o in said['said']] == [('alice', ['good', 'night']), ('root', ['nothing to mark'])]
   # they come to agree
   assert tiles()['y.png'] is None
   assert root.patch(f"/api/v1/annotations/{same['id']}", json={**project, "version": same['version'], "labels": ["dark"]}).status_code == 200
   assert summary()['disagreements'] == {"count": 5, "inputs": 2}
 
 
-@pytest.mark.parametrize('query', ['type=circle', 'sort=random', 'group_by=person', 'week=soon', 'week=9999-12-31', 'limit=a', 'q=%00', 'labels_sort=no', 'coverage=some'])
+@pytest.mark.parametrize('query', ['type=circle', 'sort=random', 'group_by=person', 'week=soon', 'week=9999-12-31', 'limit=a', 'q=%00', 'labels_sort=no', 'coverage=some', 'limit=0', 'limit=201', 'offset=-1', 'set=labels/cars', 'sort=recent&colour=red'])
 def test_filters_that_mean_nothing(annotated, query):
   codes = [annotated['alice'].get(f'/api/v1/annotations{path}?project=optics/denoise&{query}').status_code for path in ('', '/summary')]
   assert 400 in codes and set(codes) <= {200, 400}

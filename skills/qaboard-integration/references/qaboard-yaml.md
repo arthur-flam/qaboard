@@ -57,7 +57,7 @@ ci:                           # qa batch ci
   matrix: {model: [fp32, int8]}   # expands '${matrix.model}' in configs/platform: one run per combination
   lsf: {max_memory: 3072}     # optional: a runner's settings for this batch's runs
   collections: [night/hard-cases@2]   # optional: inputs, or regions of inputs, saved in the web app
-  annotations: {sets: labels/cars, labels: [car, van]}   # optional: what people marked on each input, for context.annotations and context.input_labels. `sets` is required
+  annotations: {sets: labels/cars, labels: [car, van]}   # optional: what people marked on each input, for context.annotations and context.whole_input_annotations. `sets` is required
   one_run_per: annotation     # optional: a run for each region of these, context.annotation. Default: input
 aliases:
   all: [ci, nightly]          # qa batch all
