@@ -4,7 +4,6 @@
 // - then the site's external sources, read-only (useExternalAnnotations.js)
 // Region ids: QA-Board annotations keep theirs, a number, or "new-N" while being saved.
 import { useReducer, useRef, useState } from "react";
-import { create as createStore } from "zustand";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
 
@@ -14,8 +13,7 @@ import { usePrefsStore } from "../stores/prefs";
 import { toaster } from "../toaster";
 import { errorMessage } from "../api/http";
 import { ref } from "../publicIds";
-import { centeredShape, placeShape } from "../image-viewer/regionEditing";
-import { shapeOf } from "../image-viewer/shapes";
+import { centeredShape } from "../image-viewer/regionEditing";
 import { set_color } from "../viewers/images/regionProviders";
 import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
 import { is_external_id, useExternalAnnotations } from "./useExternalAnnotations";
@@ -25,6 +23,7 @@ import { usePicked } from "./picked";
 import { LABEL_COLORS, labelColor } from "../viewers/media/media";
 import { plural_number } from "../utils/plural";
 import { ctrl_key } from "../utils/keyNames";
+import { copied_fields, fits_on, placed, useClipboard } from "./clipboard";
 import { useLabelKeys, with_main_label, without_nothing } from "./labelKeys";
 import { useAboutInput } from "./useAboutInput";
 import { marking, not_marking } from "./marking";
@@ -32,24 +31,18 @@ import { file_kind } from "./api";
 import {
   annotation_region, copy_fields, default_draw_group, drawable_groups, is_group_visible, visibility_key, listed_groups, is_own_group, own_group, to_input_pixels, same_aspect,
   group_owner, OWN_GROUP, inputAnnotationsQuery, lastSetsQuery,
-  annotation_label, clean_labels, has_box, has_lines, has_place, has_time, is_point, is_polygon, is_saved_id, is_whole, NOTHING_TO_MARK, REGION_FIELDS, same_region, type_of,
+  annotation_label, clean_labels, has_box, has_lines, has_place, has_time, is_saved_id, is_whole, NOTHING_TO_MARK, REGION_FIELDS, same_region,
 } from "./annotations";
 import { note_annotated_from } from "./annotatedFrom";
 
 // What QA-Board's groups are called in the preferences that remember which groups users see (shared with run viewers)
 export const QABOARD_SOURCE = 'qaboard';
 
-// What Ctrl+C copied, for Ctrl+V on this input or another: {items: [the fields to create], from: the input's id, pasted: how many times there,
-// person: who did, the next one to sign in doesn't paste it}
-const useClipboard = createStore()(() => ({ items: [], from: null, pasted: 0, person: '' }));
-
 // What people draw on images. Videos and sounds have boxes and times
 const IMAGE_TOOLS = ['box', 'outline', 'point'];
 const HOW = { box: 'drag on the image', outline: 'click each corner, or draw around it', point: 'click where it is' };
 // what to do, on this kind of file
 export const how_to_draw = (media, tool = 'box') => ({ audio: 'drag on the waveform', video: 'drag on the picture, or on the track for a time' })[media] ?? HOW[tool];
-// what only images have
-const is_shape = region => is_polygon(region) || is_point(region);
 
 // `media`: 'image', 'video', 'audio' or 'text', whose viewers differ in what a region is (a box, a time, or both, lines), or 'other': no regions,
 // only what's said of the whole input (useAboutInput.js). `came_for`: the annotation people opened, if they opened one (its public id or its integer one)
@@ -380,10 +373,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const markNothing = () => whole_selected ? label(selected, { labels: [NOTHING_TO_MARK] }) : about.toggleNothing();
 
   // -- Copies: to another place, another input, or from the input before
-  const plain_copy = a => ({
-    group: can_edit(a) ? a.group : draw_group?.id, method: 'manual', type: type_of(a), labels: a.labels, description: a.description, color: a.color,
-    ...Object.fromEntries([...REGION_FIELDS, 'image_width', 'image_height'].filter(key => a[key] !== null && a[key] !== undefined).map(key => [key, a[key]])),
-  });
+  const plain_copy = a => copied_fields(a, can_edit(a) ? a.group : draw_group?.id);
   const duplicate = (id, rect) => {
     const a = find(id);
     if (!a || !can_draw) return null;
@@ -399,30 +389,15 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     useClipboard.setState({ items: chosen.map(plain_copy), from: input.id, pasted: 0, person });
     store.say(`Copied ${chosen.length > 1 ? plural_number(chosen.length, 'region') : annotation_label(chosen[0]) || 'the region'}: ${ctrl_key}+V pastes, on other inputs too`);
   };
-  // Where a copy goes on this input: at the same place, inside it. On the input it's from, a bit further, to see it
-  const placed = (fields, { shift = 0, time } = {}) => {
-    const size = frame.size ?? (fields.image_width ? { width: fields.image_width, height: fields.image_height } : null);
-    // at another time of a video, it's at the same place: people follow an object
-    const elsewhere = has_time(fields) && Number.isFinite(time) && time !== fields.start;
-    const step = size && !elsewhere ? Math.max(4, Math.round(Math.max(size.width, size.height) / 60)) * shift : 0;
-    const length = fields.end - fields.start;
-    const start = Number.isFinite(time) ? time : fields.start;
-    return {
-      ...fields,
-      ...(has_place(fields) ? { ...placeShape(shapeOf(fields), step, step, size), image_width: size?.width, image_height: size?.height } : {}),
-      ...(has_time(fields) ? fit_time(playing, { start: playing ? Math.max(0, Math.min(start, playing.duration - length)) : start, end: start + length }) : {}),
-    };
-  };
-  // a box is for a picture, a time for what plays
-  const fits = fields => is_whole(fields) || has_lines(fields) || ['text', 'other'].includes(media) ? false : media === 'audio' ? has_time(fields) && !has_place(fields) : media === 'image' ? has_place(fields) && !has_time(fields) : !is_shape(fields);
+  const put = (fields, more) => placed({ ...fields, group: draw_group.id }, { size: frame.size, playing, ...more });
   const paste = ({ time } = {}) => {
     const { items: copied, from, pasted, person: copied_by } = useClipboard.getState();
-    const items = copied_by === person ? copied.filter(fits) : [];
+    const items = copied_by === person ? copied.filter(fields => fits_on(media, fields)) : [];
     if (items.length === 0 || !can_draw || !draw_group) return false;
     const here = String(from) === String(input.id);
     if (here) useClipboard.setState({ pasted: pasted + 1 });
     remember_used(draw_group);
-    const ids = store.createMany(items.map(fields => placed({ ...fields, group: draw_group.id }, { shift: here ? pasted + 1 : 0, time: items.length === 1 ? time : undefined })), `Pasted ${plural_number(items.length, 'region')}`);
+    const ids = store.createMany(items.map(fields => put(fields, { shift: here ? pasted + 1 : 0, time: items.length === 1 ? time : undefined })), `Pasted ${plural_number(items.length, 'region')}`);
     select(ids.length === 1 ? ids[0] : null);
     return true;
   };
@@ -431,9 +406,9 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const copy_missing = async other => {
     await queryClient.fetchQuery(inputAnnotationsQuery(other.id, project));
     // with what isn't saved yet: people were just there
-    const theirs = store.latest(other.id).filter(a => String(a.group) === String(draw_group.id) && fits(plain_copy(a)));
+    const theirs = store.latest(other.id).filter(a => String(a.group) === String(draw_group.id) && fits_on(media, a));
     const here = store.latest();
-    const missing = theirs.map(a => placed({ ...plain_copy(a), group: draw_group.id })).filter(fields => !here.some(a => a.group === draw_group.id && same_region(a, fields)));
+    const missing = theirs.map(a => put(plain_copy(a))).filter(fields => !here.some(a => a.group === draw_group.id && same_region(a, fields)));
     if (missing.length === 0) return store.say(theirs.length ? 'It already has the regions of the previous input' : `The previous input has no regions in ${draw_group.name}`);
     store.createMany(missing, `Copied ${plural_number(missing.length, 'region')} from the previous input`);
   };
