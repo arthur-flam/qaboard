@@ -1,8 +1,9 @@
 // Over the gallery: a search, how the regions are sorted, grouped and shown, then what filters them, each with a cross
 import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Classes, HTMLSelect, InputGroup, PopoverNext, SegmentedControl, Switch, Tag } from "@blueprintjs/core";
+import { Button, Classes, HTMLSelect, InputGroup, SegmentedControl, Switch, Tag } from "@blueprintjs/core";
 
+import { FocusPopover } from "../../components/MenuButton";
 import { person } from "../annotations";
 import { collectionQuery, pretty_name } from "../api";
 import { Swatch } from "../facets";
@@ -21,7 +22,7 @@ const HowTheyShow = ({ view, filters, has_drawn, write }) => <>
 
 // `has_drawn`: some regions are cut out of an image. `children`: before the rest, on phones
 export const Toolbar = ({ search, onSearch, children, ...props }) => {
-  const search_box = useRef(null);
+  const search_box = useRef(null), how_button = useRef(null);
   useSearchKey(search_box);
   return <div className={styles.toolbar}>
     <InputGroup
@@ -31,9 +32,9 @@ export const Toolbar = ({ search, onSearch, children, ...props }) => {
     {children}
     <div className={styles.how}><HowTheyShow {...props}/></div>
     {/* no room for them: behind a button */}
-    <PopoverNext className={styles.how_toggle} placement="bottom-end" content={<div className={styles.how_menu}><HowTheyShow {...props}/></div>}>
-      <Button icon="eye-open" endIcon="caret-down" text="View"/>
-    </PopoverNext>
+    <FocusPopover button={how_button} className={styles.how_toggle} placement="bottom-end" content={<div className={styles.how_menu}><HowTheyShow {...props}/></div>}>
+      <Button ref={how_button} icon="eye-open" endIcon="caret-down" text="View"/>
+    </FocusPopover>
   </div>;
 };
 

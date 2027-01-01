@@ -1,6 +1,6 @@
 // A collection's title: its name, the version shown, what it's for, who saved it and what to check in it, and what people do with all of it
 import { Fragment } from "react";
-import { Button, Classes, Colors, Icon, Intent, Menu, MenuDivider, MenuItem, PopoverNext, Tag } from "@blueprintjs/core";
+import { Button, Classes, Colors, Icon, Intent, Menu, MenuDivider, MenuItem, Tag } from "@blueprintjs/core";
 
 import { MenuButton } from "../../components/MenuButton";
 import { Link } from "../../routing/router";
@@ -30,7 +30,7 @@ export const Breadcrumb = ({ project, name }) => {
 
 const VersionMenu = ({ collection, versions, version, onVersion }) => {
   const latest = collection.latest_version, shown = `@${version}${version === latest ? ' · latest' : ''}`;
-  return <PopoverNext placement="bottom-start" content={<Menu aria-label="Versions">
+  const menu = <Menu aria-label="Versions">
     {versions.map(v => <MenuItem
       key={v.version}
       icon={v.version === version ? 'tick' : 'blank'}
@@ -39,10 +39,9 @@ const VersionMenu = ({ collection, versions, version, onVersion }) => {
       title={[v.notes, creator_name(v) && `by ${creator_name(v)}`].filter(Boolean).join('\n')}
       onClick={() => onVersion(v.version)}
     />)}
-  </Menu>}>
-    {/* its name starts with what it shows: people say it to click it */}
-    <Button size="small" endIcon="caret-down" text={shown} aria-label={`${shown}: pick another version`}/>
-  </PopoverNext>;
+  </Menu>;
+  // its name starts with what it shows: people say it to click it
+  return <MenuButton placement="bottom-start" menu={menu} size="small" endIcon="caret-down" text={shown} aria-label={`${shown}: pick another version`}/>;
 };
 
 // Pin for the user's groups, or everyone on the project (owners)
@@ -140,9 +139,10 @@ export const Header = ({ project, collection, versions, version, shown, checks, 
       />}
       {/* they stay in place: a second click would open what slides under the pointer */}
       {can_write && <Button ref={edit_button} icon="edit" text="Edit" disabled={editing} onClick={onEdit} title="Remove or add inputs, then save a new version"/>}
-      {can_write && collection.shared !== false && <PopoverNext placement="bottom-end" content={<PinMenu collection={collection} my_groups={my_groups} togglePin={actions.togglePin}/>}>
-        <Button icon="pin" aria-label="Pin" title="Pin it for a group, or everyone: it's listed first in their sidebar"/>
-      </PopoverNext>}
+      {can_write && collection.shared !== false && <MenuButton
+        placement="bottom-end" menu={<PinMenu collection={collection} my_groups={my_groups} togglePin={actions.togglePin}/>}
+        icon="pin" aria-label="Pin" title="Pin it for a group, or everyone: it's listed first in their sidebar"
+      />}
       {user.is_logged && <Button
         icon={<Icon icon="heart" color={collection.favorite ? Colors.RED4 : undefined}/>}
         aria-label={collection.favorite ? 'Favorite' : 'Add to favorites'}

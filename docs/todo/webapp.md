@@ -94,6 +94,9 @@ What each section means: [README.md](README.md).
   takes 2.5 s instead of 1.2 s (1.8 s instead of 1.4 s for a JPEG at 100 Mbit/s). A preview shows meanwhile. Warm the cache when inputs are added, or make pyramids. [M, no change]
 
 ### Accessibility
+- **Esc in a menu, then a key within 0.3 s**: what people type goes to the menu's button, as Blueprint's popovers give the focus back once they have faded out. `FocusPopover` and `MenuButton`
+  (`components/MenuButton.jsx`) don't. Still there in what uses `PopoverNext` with a click: `commitPage/CommitNavbar.jsx`, `commitPage/ComparisonHeader.jsx` and `inputs/InputsPage.jsx` ("Open a
+  collection"; these two control `isOpen`, which `FocusPopover` doesn't do yet), `components/tuning/`, `components/tags.jsx`. Seen on the data pages, read in the code for these. [S] *behaviour*
 - Small ones: the header's pickers without results are a `listbox` without options (`aria-required-children`, `HeaderPickers.jsx`); muted text on the version shown on a collection's page, light (`.qa-versions a[aria-current]`, 4.0:1, `color-contrast`); a link told apart only by its color on a project's Admin → Storage and Secrets (`link-in-text-block`).
 
 ### Code, tests and dependencies

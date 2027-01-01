@@ -130,10 +130,10 @@ change with it.
 ### Server
 - Gitea's avatar URL, the Bitbucket signature header and the Gitea/Bitbucket payload fields were written from their docs
   and tested on sample payloads only: check them against real servers. [S]
-- About one request in 60,000 is a 502 under load: CI's `docker` job, step "Zero-downtime rolling deploy", fails now and then with `1 failed requests during the deploy`. nginx says
-  `upstream prematurely closed connection while reading response header`. Seen twice, once 15 s before the deploy stopped any replica, so the deploy isn't the cause. Not proven: a worker
-  that `cheaper` stops in `backend/uwsgi.ini` (the job has `QABOARD_UWSGI_PROCESSES: 2`, `QABOARD_UWSGI_CHEAPER: 1`) while it accepts a connection, like what made us drop `max-requests`
-  (the comment there). Try the same load without `cheaper`, and with uWSGI's own log next to nginx's. Don't make the step tolerate it: a POST isn't sent again. [M] *behaviour*
+- CI's `docker` job, step "Zero-downtime rolling deploy", fails now and then (3 of 39 runs on January 1st) with `1 failed requests during the deploy`, of about 64,000: a 502, nginx says `upstream
+  prematurely closed connection`. A uWSGI worker was killed: `DAMN ! worker 1 died, killed by signal 9`. Once it was a replica that the deploy wasn't stopping, so the deploy isn't the cause.
+  Who sends the signal isn't known: uWSGI logs why when it does, but those lines were cut from the job's logs. They're there now, with the kernel's (out of memory?): read them at the next failure.
+  Not reproduced with the job's settings and load, without containers: 145,000 requests, no failure, memory flat. Don't make the step tolerate it: a POST isn't sent again. [M] *behaviour*
 
 ## Waiting
 
