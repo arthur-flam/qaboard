@@ -217,9 +217,10 @@ describe('the viewer', () => {
     act(() => { fireEvent.keyDown(over, { key: 'ArrowRight' }); fireEvent.keyDown(over, { key: 'PageDown' }); });
     expect(onIndexChange).toHaveBeenCalledTimes(1);
     over.remove();
-    // (the page didn't follow: the viewer waits a bit for it)
+    // (the page didn't follow: the viewer waits a bit for it, then people are still there)
+    await act(() => new Promise(resolve => { setTimeout(resolve, 1100); }));
     act(() => { fireEvent.keyDown(document.body, { key: 'ArrowRight' }); });
-    await waitFor(() => expect(onIndexChange).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(onIndexChange.mock.calls).toEqual([[1], [1]]);
     const run = await screen.findByRole('link', { name: /abcdef12/ });
     expect(run).toHaveAttribute('href', '/p/sub/commit/abcdef123456?batch=nightly&filter=night%2Fstreet%2FIMG_0001.raw');
     expect(within(run).getByText('failed')).toBeInTheDocument();

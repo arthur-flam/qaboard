@@ -50,3 +50,24 @@ test('an item that opens nothing: back to the button', () => {
   act(() => vi.advanceTimersByTime(1000));
   expect(screen.getByRole('button', { name: 'More' })).toHaveFocus();
 });
+
+// bug: Blueprint gives the focus back after Esc, whatever its popovers are told. From the second time: it learns how it closed too late for the first
+test('Esc, then a field: it keeps the focus; without one, back to the button', () => {
+  render(<><Page/><input aria-label="Elsewhere"/></>);
+  const button = screen.getByRole('button', { name: 'More' });
+  // (opened with the mouse, nothing in the menu has the focus)
+  for (const [elsewhere, with_mouse] of [[false, false], [true, false], [true, true], [true, true]]) {
+    act(() => button.focus());
+    fireEvent.click(button);
+    act(() => vi.advanceTimersByTime(1000));
+    const item = screen.getByRole('menuitem', { name: 'Copy' });
+    if (!with_mouse) act(() => item.focus());
+    expect(item.closest('.bp6-overlay')).toContainElement(document.activeElement);
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    const field = screen.getByLabelText('Elsewhere');
+    if (elsewhere) act(() => field.focus());
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
+    expect(elsewhere ? field : button).toHaveFocus();
+  }
+});
