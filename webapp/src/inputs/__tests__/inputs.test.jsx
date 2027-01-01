@@ -726,7 +726,7 @@ describe('the Inputs page', () => {
   });
 
   test('a tile says that people disagree, and who says what', async () => {
-    const answer = inputs_answer(), said = [{ by: { id: 1, user_name: 'dana', full_name: 'Dana L' }, labels: ['bad'] }, { by: null, labels: ['nothing to mark'] }];
+    const answer = inputs_answer(), said = [{ user: { id: 1, user_name: 'dana', full_name: 'Dana L' }, labels: ['bad'] }, { user: null, labels: ['nothing to mark'] }];
     const inputs = answer.inputs.with(0, { ...answer.inputs[0], annotations: 2, whole_labels: ['bad', 'nothing to mark'], disagreements: [{ set_id: 4, said }] });
     stubApi({ 'GET /api/v1/inputs?': { ...answer, inputs }, 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
@@ -1517,7 +1517,7 @@ describe('a collection', () => {
   });
 
   test('batches that ran on it, latest first, each to its results', async () => {
-    const batch = { id: 1, label: 'release', project: 'p', commit: 'abcdef', branch: 'main', message: 'Sharper', user: 'bob', at: '2026-11-03T10:00:00Z', runs: 3, pending: 0, failed: 1, deleted: 0, versions: [1] };
+    const batch = { id: 1, label: 'release', project: 'p', commit: 'abcdef', branch: 'main', message: 'Sharper', user_name: 'bob', committer_name: 'Bob B', last_run_at: '2026-11-03T10:00:00Z', runs: 3, pending: 0, failed: 1, deleted: 0, versions: [1] };
     stubApi({
       'GET /api/v1/collections/7/batches': { batches: [batch], next: null },
       'GET /api/v1/collections/7/inputs': { inputs: inputs.slice(0, 3), total: 3 },

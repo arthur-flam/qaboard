@@ -73,7 +73,7 @@ def apis(monkeypatch):
     setattr(fake, name, mock)
   annotations = SimpleNamespace()
   for name in ('sets_of', 'set_by_id', 'set_named', 'set_with_case', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'counts_of_sets', 'lock_set', 'imported_annotations', 'live_counts', 'add_imported', 'renumber_imported', 'names_of_before', 'is_used_by', 'change_imported', 'follow_source', 'annotators', 'annotated_inputs',
-               'annotation_counts', 'whole_input_labels', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_annotations', 'names_ever', 'count_live', 'annotation_by_id', 'create_annotation', 'change_annotation', 'history', 'labels_of_set'):
+               'annotation_counts', 'whole_input_labels', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_annotations', 'names_ever', 'count_live', 'whole_inputs_among', 'annotation_by_id', 'create_annotation', 'change_annotation', 'history', 'labels_of_set'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(annotation_catalog, name, mock)
     setattr(annotations, name, mock)
@@ -98,7 +98,7 @@ def apis(monkeypatch):
   annotations.inputs_named.return_value = []
   annotations.sets_on_inputs.return_value = []
   annotations.find_annotations.return_value = []
-  annotations.count_live.return_value = 0
+  annotations.count_live.return_value = annotations.whole_inputs_among.return_value = 0
   probed = []
   monkeypatch.setattr(input_annotations, 'probe_image_size', lambda row: probed.append(row['id']) or None)
   yield SimpleNamespace(api=input_annotations, inputs=inputs, sql=fake, annotations=annotations, permissions=permissions, user=user,
@@ -667,10 +667,14 @@ def test_an_inputs_annotations(apis, dummy_app):
   apis.sql.image_size_of.return_value = (4000, 3000)
   data = call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a/b').get_json()
   assert (data['image_width'], data['image_height']) == (4000, 3000)
-  # some sets
-  call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a&sets=8,99')
-  assert apis.annotations.annotations_of_input.call_args[0] == (5, [8])
-  assert call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a&sets=x').status_code == 400
+  # some sets, by their ids (one that's gone has nothing) or names
+  apis.annotations.set_by_id.side_effect = lambda set_id: {7: set_row(), 8: everyones(id=8, name='noise')}.get(set_id)
+  apis.annotations.set_named.side_effect = lambda name, scope: everyones(id=8, name='noise') if name == 'noise' else None
+  for sets in ('8,99', '8&sets=99', 'noise', 'noise&sets=noise'):
+    call(dummy_app, apis.api.input_annotations, 5, url=f'/api/v1/inputs/5/annotations?project=a&sets={sets}')
+    assert apis.annotations.annotations_of_input.call_args[0] == (5, [8]), sets
+  unknown = call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a&sets=noise,nois')
+  assert (unknown.status_code, unknown.get_json()['reason']) == (404, 'annotation_set_not_found') and 'nois ' in unknown.get_json()['error']
 
 
 def found_row(**kwargs):
@@ -703,6 +707,12 @@ def test_find_annotations(apis, dummy_app):
   assert find(apis, dummy_app, whole_inputs=True).get_json()['annotations'][0]['region'] is None
   assert apis.annotations.find_annotations.call_args[1]['whole_inputs'] is True
   assert find(apis, dummy_app, whole_inputs='yes').status_code == 400
+  # the others are told how many they don't get, once
+  apis.annotations.whole_inputs_among.reset_mock()
+  apis.annotations.whole_inputs_among.return_value = 3
+  apis.annotations.find_annotations.return_value = []
+  assert [find(apis, dummy_app, **body).get_json()['whole_inputs_left_out'] for body in ({'labels': ['car']}, {'after': 41}, {'whole_inputs': True}, {'labels': []})] == [3, None, 0, 0]
+  apis.annotations.whole_inputs_among.assert_called_once_with([7, 8, 9], ['a', 'a/b'], ['a'], 2, input_ids=None, labels=['car'])
   # no labels asked for is none, not all
   assert find(apis, dummy_app, labels=[]).get_json()['annotations'] == []
 
@@ -758,6 +768,8 @@ def test_find_annotations_refusals(apis, dummy_app):
   assert find(apis, dummy_app, inputs=[{'database': '/d', 'path': str(i)} for i in range(5001)]).status_code == 413
   assert find(apis, dummy_app, sets=['x'] * 201).status_code == 413
   assert find(apis, dummy_app, project='secret').status_code == 403
+  mistyped = find(apis, dummy_app, label='car')
+  assert (mistyped.status_code, mistyped.get_json()['reason']) == (400, 'unknown_parameter') and '`labels`' in mistyped.get_json()['error']
   apis.annotations.find_annotations.assert_not_called()
 
 
@@ -769,7 +781,7 @@ def test_choose_sets():
   assert chosen(None) == ([1, 2, 5, 6, 7], []) and chosen([]) == ([], [])
   assert chosen([' truth ']) == ([1], []) and chosen(['old']) == ([4], []) and chosen(['ol*']) == ([], ['ol*'])
   # a name with a pattern's characters is a name first
-  assert chosen(['a[1]']) == ([5], []) and chosen(['noise/*', 'n*']) == ([6], []) and chosen(['Truth']) == ([], ['Truth'])
+  assert chosen(['a[1]']) == ([5], []) and chosen(['noise/*', 'n*']) == ([6], []) and chosen(['Truth', 'truths']) == ([1], ['truths'])
   # by its id, or the name it had. A name that looks like an id is a name
   assert chosen(['uri77krxte74puod', 'backgroundlabels']) == ([1, 7], [])
   assert [row['id'] for row in choose_sets(rows, ['before'], old_names={'before': 6})[0]] == [6] and choose_sets(rows, ['before'], old_names={'before': 99}) == ([], ['before'])
@@ -1172,6 +1184,31 @@ def test_import(importing, dummy_app):
   assert len(apis.audited) == 1
 
 
+def test_imports_of_regions_only_keep_what_is_said_of_whole_inputs(importing, dummy_app):
+  """Bug: save(a_set, find(a_set)) deleted them, as find() doesn't give them"""
+  apis = importing
+  apis.annotations.imported_annotations.return_value = [imported_row('1'), imported_row('2', id=41, region=None, labels=['blurry']), imported_row('3', id=42, region=None, labels=['dark'], deleted_at=DATE)]
+  answer = do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [said(id=1)], 'whole_input': False}]).get_json()
+  assert (answer['unchanged'], answer['deleted'], answer['kept'], answer['whole_inputs_kept']) == (1, 0, 0, 1)
+  # all that there is to say of it
+  answer = do_import(dummy_app, apis).get_json()
+  assert (answer['deleted'], answer['whole_inputs_kept']) == (1, 0)
+  for item in ({'annotations': [], 'whole_input': 'no'}, {'annotations': [said(id=2, region=None)], 'whole_input': False}):
+    assert do_import(dummy_app, apis, inputs=[{'input': 5, **item}]).get_json()['reason'] == 'invalid_inputs'
+
+
+def test_imports_learn_the_sizes_of_images_nobody_looked_at(importing, dummy_app, monkeypatch):
+  """Bug: boxes out of a new image were saved, and refused the next time"""
+  apis = importing
+  monkeypatch.setattr(apis.api, 'probe_image_size', lambda row: (640, 480))
+  answer = do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [said(id=1, x=630)]}]).get_json()
+  assert answer['added'] == 0 and 'goes out' in answer['refused'][0]['error']
+  apis.sql.record_image_size.assert_called_once_with(5, 640, 480)
+  # no region in a picture: its file isn't read
+  monkeypatch.setattr(apis.api, 'probe_image_size', lambda row: pytest.fail('read'))
+  assert do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [{'region': None, 'labels': ['dark']}]}]).get_json()['added'] == 1
+
+
 def test_imports_make_their_set(importing, dummy_app):
   apis = importing
   apis.annotations.set_named.return_value = None
@@ -1466,9 +1503,12 @@ def test_inputs_filtered_and_counted_by_annotations(apis, dummy_app):
   assert data['annotation_sets'] == [{'id': 8, 'public_id': None, 'name': 'a-first', 'count': 1}, {'id': 7, 'public_id': None, 'name': 'isp/cars', 'count': 2}]
   assert data['labels'] == [{'label': 'car', 'count': 2}]
 
-  # one set: its annotations are counted
-  call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&annotation_set=8')
-  assert apis.sql.list_inputs.call_args[0][1].annotation_set == 8
+  # one set, by its id or its name: its annotations are counted
+  for ref in ('8', 'a-first'):
+    apis.annotations.set_by_id.return_value, apis.annotations.set_named.return_value = (set_row(id=8), None) if ref == '8' else (None, set_row(id=8))
+    call(dummy_app, apis.inputs.list_inputs, url=f'/api/v1/inputs?project=a&annotation_set={ref}')
+    assert apis.sql.list_inputs.call_args[0][1].annotation_set == 8
+  apis.annotations.set_named.return_value = None
   assert apis.annotations.annotation_counts.call_args[0] == ([5, 6], [8])
   # an archived one, seen from the project: counted too
   apis.annotations.set_by_id.return_value = set_row(id=9, archived_at=DATE)
@@ -1480,7 +1520,8 @@ def test_inputs_filtered_and_counted_by_annotations(apis, dummy_app):
   assert (response.status_code, response.get_json()['reason']) == (404, 'annotation_set_not_found')
   apis.annotations.set_by_id.return_value = personal(id=9)
   assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&annotation_set=9').status_code == 404
-  assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&annotation_set=x').status_code == 400
+  apis.annotations.set_by_id.return_value = None
+  assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&annotation_set=x').status_code == 404
 
 
 def test_runs_say_which_input_they_used():

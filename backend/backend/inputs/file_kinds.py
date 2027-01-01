@@ -1,9 +1,10 @@
 """
 The kinds of files that inputs are, from their names: what the Inputs page, collections and the Annotations page filter by and count.
 """
-from typing import List, Optional, Sequence
+from typing import List, Sequence
 
 from qaboard.input_folders import PICTURES, RAW, VIDEO_FILES
+from .asked import asked_list
 from .collections import CollectionError
 
 # The web app's file_kind (webapp/src/inputs/api.js) says the same of those it opens (tests/fixtures/input-kinds.json). Here with the images only the server shows.
@@ -40,9 +41,9 @@ def is_kind_sql(path: str, kind: str) -> str:
   return f"{extension} IN ({quoted(KINDS[kind])})"
 
 
-def clean_kinds(value: Optional[str]) -> List[str]:
-  """?kind=text,audio"""
-  kinds = [kind for kind in (value or '').split(',') if kind]
+def clean_kinds(values: Sequence[str]) -> List[str]:
+  """?kind=text,audio or ?kind=text&kind=audio"""
+  kinds = asked_list(values, 'kind', 100)
   if any(kind not in KIND_NAMES for kind in kinds):
     raise CollectionError(f"`kind` is one or more of: {', '.join(KIND_NAMES)}")
   return kinds

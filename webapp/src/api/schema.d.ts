@@ -1142,7 +1142,8 @@ export type Input = {
   disagreements?: Array<{
     set_id?: number;
     said?: Array<{
-      by?: UserRef | null;
+      /** Null: someone whose account was deleted. */
+      user?: UserRef | null;
       labels?: Array<string>;
     }>;
   }>;
@@ -1238,7 +1239,10 @@ export type Annotation = {
   deleted_at?: string | null;
   /** +1 per change: send it with edits. */
   version?: number;
-  /** What the file or tool it was imported from calls it (`POST /annotations/import`). Null when it wasn't imported. */
+  /**
+   * What the file or tool it was imported from calls it (`POST /annotations/import`), or `auto:` and a hash of what
+   * it says when it gave none: import it again with this `id` to change it. Null when it wasn't imported.
+   */
   external_id?: string | null;
   can_edit?: boolean;
 };
@@ -1248,7 +1252,8 @@ export type RegionOrWhole = null | AnnotationRegion;
 
 /**
  * What part of the input: a box, an outline or a point of an image, some time of a sound or a video, lines of a
- * text. Skip those whose `type` you don't know: others may come.
+ * text. Skip those whose `type` you don't know: others may come. What you send can leave out its `type`, when its
+ * fields say it.
  */
 export type AnnotationRegion = BoxRegion | OutlineRegion | PointRegion | IntervalRegion | LinesRegion;
 
@@ -1512,7 +1517,7 @@ export type Collection = {
   inherited?: boolean;
   /** With `covers=`, in the project's list: some of its members, spread over it, in its order. */
   covers?: Array<{
-    input?: CoverInput;
+    input?: BriefInput;
     /** The region of the input it's about, null for the whole input. */
     region?: Region | null;
   }>;
@@ -1525,8 +1530,11 @@ export type Collection = {
 /** What a file is, from its name. */
 export type InputKind = "image" | "video" | "audio" | "text" | "folder" | "other";
 
-/** What it takes to show an input. */
-export type CoverInput = {
+/**
+ * What an input is and how to show it, where it comes with something else: an annotation, a region of a collection.
+ * The rest: `GET /inputs/{input_id}`.
+ */
+export type BriefInput = {
   id?: number;
   public_id?: string | null;
   database?: string;
@@ -1606,9 +1614,12 @@ export type CollectionBatch = {
   branch?: string | null;
   /** The first line of the commit's message. */
   message?: string;
-  user?: string | null;
+  /** Who started it, when they have an account. */
+  user_name?: string | null;
+  /** Who made the commit, as git says it. */
+  committer_name?: string | null;
   /** When its last results came. */
-  at?: string | null;
+  last_run_at?: string | null;
   /** Its runs on the collection (a batch can have others), at most 2,000 are counted. */
   runs?: number;
   pending?: number;
@@ -1619,7 +1630,7 @@ export type CollectionBatch = {
 };
 
 export type MemberDifference = {
-  input?: Input;
+  input?: BriefInput;
   /** The region of the input, null for the whole input. */
   region?: Region | null;
   /** Moved or changed: the region as it was in `from`. */

@@ -518,7 +518,7 @@ const WholeLabels = ({ labels, disagreements, id }) => {
   // people of one set don't say the same: not one person's labels
   if (disagreements?.length > 0) {
     const words = [...new Set(disagreements[0].said.map(one => one.labels.join(', ')))].join(' ≠ ');
-    const who = disagreements.flatMap(({ said }) => said.map(({ by, labels }) => `${person(by) ?? 'Someone who left'}: ${labels.join(', ')}`)).join('\n');
+    const who = disagreements.flatMap(({ said }) => said.map(({ user, labels }) => `${person(user) ?? 'Someone who left'}: ${labels.join(', ')}`)).join('\n');
     return <span className="qa-input-labels" id={id} title={`People disagree\n${who}`}>{words}<span className="qa-sr-only">, people disagree</span></span>;
   }
   const said = (labels ?? []).filter(label => label !== NOTHING_TO_MARK);

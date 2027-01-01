@@ -18,7 +18,7 @@ from typing import Dict, Mapping, Optional, List, Sequence, Tuple
 from ..access.policy import prefixes
 from ..clock import utcnow
 from . import regions
-from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, MAX_NAME
+from .collections import CollectionError, is_unreadable, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, MAX_NAME
 from qaboard.conventions import is_id
 from qaboard.regions import place_of
 from qaboard.run_annotations import MAX_ATTRIBUTES_KEPT, MAX_KEPT, MAX_SETS_USED
@@ -344,7 +344,7 @@ def clean_strings(value, name: str, most: int) -> Optional[List[str]]:
   if value is None:
     return None
   items = [value] if isinstance(value, str) else value
-  if not isinstance(items, list) or not all(isinstance(item, str) and item.strip() and '\x00' not in item for item in items):
+  if not isinstance(items, list) or not all(isinstance(item, str) and item.strip() and not is_unreadable(item) for item in items):
     raise AnnotationError(f"`{name}` must be a list of names", reason=f'invalid_{name}')
   if len(items) > most:
     raise AnnotationError(f"`{name}` has at most {most:,} names: {len(items):,} were sent", status=413, reason='too_many')
@@ -356,7 +356,7 @@ def clean_asked_inputs(value) -> Optional[List[Tuple[str, str]]]:
   if value is None:
     return None
   if not isinstance(value, list) or not all(
-    isinstance(i, dict) and isinstance(i.get('database'), str) and isinstance(i.get('path'), str) and i['path'] and '\x00' not in i['database'] + i['path'] for i in value
+    isinstance(i, dict) and isinstance(i.get('database'), str) and isinstance(i.get('path'), str) and i['path'] and not is_unreadable([i['database'], i['path']]) for i in value
   ):
     raise AnnotationError("`inputs` must be a list of {database, path}", reason='invalid_inputs')
   if len(value) > MAX_INPUTS_ASKED:
@@ -408,7 +408,7 @@ def choose_sets(rows: List[dict], asked: Optional[List[str]], personal_sets: str
                 names: Sequence[dict] = (), now: Optional[datetime.datetime] = None) -> Tuple[List[dict], List[str]]:
   """
   (the sets of `rows` that are asked for, the names that no set has). Without `asked`: all but the archived. A name can
-  be a set's public id, a name it had before it was renamed (`old_names`: {name: set id}), or a pattern, whose * matches / too: `noise/*`.
+  be in other capitals, a set's public id, a name it had before it was renamed (`old_names`: {name: set id}), or a pattern, whose * matches / too: `noise/*`.
   Archived sets only answer to their exact name, or their id.
   `personal_sets`: 'named' leaves out the personal ones, but by their exact name: what batches ask, for their results not to depend on
   who starts them.
@@ -424,6 +424,8 @@ def choose_sets(rows: List[dict], asked: Optional[List[str]], personal_sets: str
   by_name = {row['name']: row for row in sorted(rows, key=lambda row: bool(row.get('scope')))}
   by_id = {row['id']: row for row in rows}
   by_public_id = {row['public_id']: row for row in rows if row.get('public_id')}
+  # no two sets have the same name in other capitals
+  in_other_capitals = {name.lower(): row for name, row in by_name.items()}
 
   def exactly(name: str, at: Optional[datetime.datetime]) -> Tuple[Optional[dict], bool]:
     """(the set with this name, whether the name is known: maybe of a set that isn't seen)"""
@@ -431,7 +433,7 @@ def choose_sets(rows: List[dict], asked: Optional[List[str]], personal_sets: str
     if led_to:
       return by_id.get(max(led_to, key=lambda n: bool(n['scope']))['set_id']), True
     # a name that looks like an id is a name
-    return by_name.get(name) or by_id.get((old_names or {}).get(name)) or by_public_id.get(name), False
+    return by_name.get(name) or by_id.get((old_names or {}).get(name)) or by_public_id.get(name) or in_other_capitals.get(name.lower()), False
 
   chosen: Dict[int, dict] = {}
   by_pattern: Dict[int, dict] = {}

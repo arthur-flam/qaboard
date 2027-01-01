@@ -229,7 +229,7 @@ def test_add_inputs_before_any_run(apis, dummy_app, monkeypatch):
   ]}
   response = add(dummy_app, apis, body)
   assert response.status_code == 200, response.get_json()
-  assert response.get_json() == {'inputs': [{'id': 7, 'public_id': None, 'database': '/d', 'path': 'n/a.raw', 'new': True}, {'id': 8, 'public_id': None, 'database': '/d', 'path': 'n/b.raw', 'new': False}], 'added': 1, 'known': 1}
+  assert response.get_json() == {'inputs': [{'id': 7, 'public_id': None, 'database': '/d', 'path': 'n/a.raw', 'new': True}, {'id': 8, 'public_id': None, 'database': '/d', 'path': 'n/b.raw', 'new': False}], 'added': 1, 'known': 1, 'not_checked': 0}
   # databases like runs send them: /d/ and /d are one
   body = {'project': 'a', 'inputs': [{'database': d, 'path': 'x'} for d in ('/d/', '/d', '//d', '//srv/share/', 'C:\\data\\')]}
   add(dummy_app, apis, body)
@@ -323,6 +323,9 @@ def test_inputs_by_their_path(apis, dummy_app):
   apis.sql.inputs_at_full_path.return_value = []
   assert (get('project=a&path=x').status_code, get('project=a&path=x').get_json()['reason']) == (404, 'input_not_found')
   assert get('project=a&path=%00').status_code == 404 and get('project=a').status_code == 400
+  # longer than any path: not looked for, every folder of it would be tried
+  apis.sql.inputs_at_full_path.reset_mock()
+  assert get(f"project=a&path={'/a' * 5000}").status_code == 404 and not apis.sql.inputs_at_full_path.called
   assert get('project=other&path=x').status_code == 403
 
 
@@ -787,11 +790,15 @@ def test_batches_on_a_collection(apis, dummy_app, monkeypatch):
            'latest_output_datetime': None, 'created_date': DATE, 'runs': 3, 'pending': 0, 'failed': 1, 'deleted': 0, 'versions': ['10', '9', 'x']}
   asked = []
   monkeypatch.setattr(apis.collections.collection_contents, 'batches_on', lambda *args: asked.append(args) or ([batch], 7))
-  monkeypatch.setattr(apis.collections, 'row_ref', lambda row: 'abcdefghijklmnop')
-  data = call(dummy_app, apis.collections.collection_batches, 3, url='/api/v1/collections/3/batches?project=a&limit=1&before=8').get_json()
-  assert asked[0][1:] == (['a', 'a/b'], 1, 8) and (data['next'], data['batches'][0]['public_id']) == ('abcdefghijklmnop', 'abcdefghijklmnop')
-  assert {key: data['batches'][0][key] for key in ('message', 'user', 'at', 'versions')} == {'message': 'One', 'user': 'Bob', 'at': '2026-11-20T10:30:00Z', 'versions': [9, 10]}
-  for wrong in ('x', '1' * 5000, '٣'):
+  page = lambda query='': call(dummy_app, apis.collections.collection_batches, 3, url=f'/api/v1/collections/3/batches?project=a&limit=1{query}').get_json()
+  data = page()
+  # the last one looked at can be of a project they don't see: `next` doesn't say which
+  page(f"&before={data['next']}")
+  assert [args[1:] for args in asked] == [(['a', 'a/b'], 1, None), (['a', 'a/b'], 1, 7)] and len(data['next']) > 50
+  assert {key: data['batches'][0][key] for key in ('message', 'user_name', 'committer_name', 'last_run_at', 'versions')} == {
+    'message': 'One', 'user_name': None, 'committer_name': 'Bob', 'last_run_at': '2026-11-20T10:30:00Z', 'versions': [9, 10]}
+  from backend.cursors import cursor_of
+  for wrong in ('x', '7', 'abcdefghijklmnop', '1' * 5000, '٣', cursor_of(7, 'others')):
     assert call(dummy_app, apis.collections.collection_batches, 3, url=f'/api/v1/collections/3/batches?before={wrong}').status_code == 400
 
 

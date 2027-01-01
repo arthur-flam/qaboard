@@ -215,6 +215,8 @@ def clean_new_inputs(value) -> List[dict]:
       raise CollectionError(f"{where}.metadata must be a mapping", reason='invalid_inputs')
     if metadata and len(json.dumps(metadata, default=str)) > MAX_INPUT_METADATA:
       raise CollectionError(f"{where}.metadata is too big: at most {MAX_INPUT_METADATA:,} characters of JSON", status=413, reason='invalid_inputs')
+    if is_unreadable([database, path, metadata]):
+      raise CollectionError(f"{where} has a character that no path nor metadata has", reason='invalid_inputs')
     key = (database, path)
     if key in seen:
       continue
@@ -723,11 +725,13 @@ def user_of(row, prefix: str = 'created_by_') -> Optional[dict]:
   return {'id': row[f'{prefix}id'], 'public_id': row.get(f'{prefix}public_id'), 'user_name': row.get(f'{prefix}user_name'), 'full_name': row.get(f'{prefix}full_name')}
 
 
-def serialize_cover(row, project_id: str) -> dict:
-  """A member that stands for its collection in lists: what its tile needs of the input, without its metadata, and its region"""
-  shown = ('id', 'public_id', 'database', 'path', 'name', 'folder', 'full_path', 'file_missing_since', 'thumbnail_url', 'url', 'image_width', 'image_height')
-  cover = serialize_input(row, project_id)
-  return {"input": {key: cover[key] for key in shown}, "region": row.get('region')}
+BRIEF = ('id', 'public_id', 'database', 'path', 'name', 'folder', 'full_path', 'file_missing_since', 'thumbnail_url', 'url', 'image_width', 'image_height')
+
+
+def serialize_brief(row, project_id: str) -> dict:
+  """What an input is and how to show it, where it comes with something else (a region, a collection): without its metadata, its dates nor its runs, that weren't read"""
+  answer = serialize_input(row, project_id)
+  return {key: answer[key] for key in BRIEF}
 
 
 def serialize_collection(row, project_id: Optional[str] = None, favorite: bool = False, pins: Iterable[dict] = (),

@@ -37,13 +37,13 @@ export const is_point = a => has_place(a) && !has_box(a) && !is_polygon(a);
 // The type of an annotation, or of the fields of one to make
 export const type_of = a => a?.type ?? (is_polygon(a) ? 'polygon' : has_lines(a) ? 'lines' : has_time(a) ? 'interval' : has_box(a) ? 'bbox' : has_place(a) ? 'point' : WHOLE);
 export const is_whole = a => type_of(a) === WHOLE;
-// The sets in which people don't say the same of an input: [{set_id, said: [{by, labels}]}], as the server says it in its lists (annotation_browse.py)
+// The sets in which people don't say the same of an input: [{set_id, said: [{user, labels}]}], as the server says it in its lists (annotation_browse.py)
 export const disagreements_of = annotations => {
   const sets = new Map();
   for (const { group, labels, created_by } of annotations.filter(a => is_whole(a) && a.labels?.length > 0)) {
     if (!sets.has(group)) sets.set(group, new Map());
     const people = sets.get(group), who = created_by?.id ?? null;
-    people.set(who, { by: created_by ?? null, labels: [...new Set([...(people.get(who)?.labels ?? []), ...labels])].sort() });
+    people.set(who, { user: created_by ?? null, labels: [...new Set([...(people.get(who)?.labels ?? []), ...labels])].sort() });
   }
   return [...sets].map(([set_id, people]) => ({ set_id, said: [...people.values()] })).filter(({ said }) => new Set(said.map(one => JSON.stringify(one.labels))).size > 1);
 };

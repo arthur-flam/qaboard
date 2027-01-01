@@ -691,3 +691,20 @@ def annotations_by_ref(refs: Sequence) -> List[dict]:
     SELECT a.id, a.public_id, a.set_id, a.input_id, a.region, a.labels, a.description, a.color, a.attributes, a.version, a.deleted_at FROM annotations a
     WHERE a.id = ANY(CAST(:ids AS bigint[])) OR a.public_id = ANY(CAST(:public_ids AS text[]))
   """, {"ids": list(set(ids)), "public_ids": list(set(public_ids))})
+
+
+def whole_inputs_among(set_ids: Sequence[int], scope: Sequence[str], projects: Sequence[str], user_id: Optional[int] = None, input_ids: Optional[Sequence[int]] = None,
+                       labels: Optional[Sequence[str]] = None, at: Optional[Mapping[int, datetime.datetime]] = None) -> int:
+  """
+  How many annotations about whole inputs find_annotations() leaves out without `whole_inputs`. With dates (`at`): those of then, by the labels they have now
+  """
+  if not set_ids or (input_ids is not None and not input_ids):
+    return 0
+  row = catalog.one_of(f"""
+    SELECT count(*) AS count FROM annotations a LEFT JOIN unnest(CAST(:dated AS integer[]), CAST(:ats AS timestamp[])) AS d(set_id, at) ON d.set_id = a.set_id
+    WHERE a.set_id = ANY(CAST(:set_ids AS integer[])) AND a.region IS NULL AND (d.at IS NULL OR a.created_at <= d.at) AND (a.deleted_at IS NULL OR a.deleted_at > d.at)
+      {"AND a.labels && CAST(:labels AS text[])" if labels else ""}
+      AND {"a.input_id = ANY(CAST(:input_ids AS integer[]))" if input_ids is not None else seen_sql('a.input_id')}
+  """, {"set_ids": list(set_ids), "scope": list(scope), "projects": list(projects), "user_id": user_id, "input_ids": list(input_ids or []), "labels": list(labels or []),
+        "dated": list(at or {}), "ats": list((at or {}).values())})
+  return int(row['count']) if row else 0
