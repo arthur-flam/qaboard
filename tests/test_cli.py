@@ -1392,6 +1392,34 @@ def postprocess(metrics, context):
       assert result.exit_code != 0 and not batches and not commands
       assert 'base_estimator' in result.output and 'Did you mean `min`' in result.output
 
+  def test_optimize_says_in_qaboard_why_it_did_not_start(self):
+    """Who started a search from the web app doesn't watch its terminal"""
+    import tempfile
+    from unittest import mock
+    config = {"objective": {"psnr": "max"}, "search_space": {"x": {"min": 0, "max": 1}}, "solver": {"sampler": "optuna"}, "resume": False}
+    def refused(tmp, *args):
+      with mock.patch('importlib.util.find_spec', return_value=None), mock.patch('qaboard.optimize.report_refused', wraps=report_refused) as report, \
+           mock.patch('qaboard.optimize.notify_qa_database') as notify:
+        history = Path(tmp) / 'history.jsonl'
+        history.write_text('{}')
+        config_file = Path(tmp) / 'config.yaml'
+        config_file.write_text(json.dumps(config))
+        result = self.qa(*args, 'optimize', '--batches-file', 'image.batches.yaml', '--batch', 'images', '--config-file', str(config_file), '--checkpoint', str(history))
+      assert result.exit_code != 0 and 'pip install "qaboard[optuna]"' in result.output, result.output
+      # `resume: false` didn't remove the previous search
+      assert report.call_count == 1 and history.exists()
+      return notify.call_args_list
+    from qaboard.optimize import report_refused
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {'QA_OFFLINE': 'false'}):
+      assert not refused(tmp)
+      with mock.patch.dict(os.environ, {'QA_BATCH_COMMAND_ID': 'asked-1'}):
+        assert not refused(tmp, '--offline')
+        [call] = refused(tmp)
+    command = call.kwargs['command']['asked-1']
+    assert call.kwargs['object_type'] == 'batch' and command['failed']['reason'] == 'refused' and 'qaboard[optuna]' in command['failed']['error']
+    # the batch's previous search stays as it is
+    assert not call.kwargs.get('data')
+
   def test_optimize_without_a_metrics_file(self):
     """Which way is better comes from the objective (`psnr: max`), else from the code that computes the metric"""
     import tempfile

@@ -2,7 +2,9 @@
 Tests for qaboard/active_tuning.py: `qaboard.tune()`, automated tuning for code that calls start_run(). Scripts like a user's, against the
 fake server of test_active_run.py.
 """
+import importlib.util
 import json
+import unittest
 
 from tests.test_active_run import ActiveRunTestCase
 
@@ -94,6 +96,7 @@ assert len(best.params['gamma']) == 33 and len(best.evaluations) == 15
 """, QA_OFFLINE='1')
     self.assertEqual(result.returncode, 0, result.stderr)
 
+  @unittest.skipUnless(importlib.util.find_spec('optuna'), "needs qaboard[optuna]")
   def test_an_optuna_sampler_and_noisy_metrics(self):
     server = self.server()
     result = self.tune("""

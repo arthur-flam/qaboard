@@ -133,11 +133,26 @@ def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, pa
   try:
     tuning = Tuning(ctx, config_file, optim_dir, checkpoint, parallel_param_sampling, command={command_id: command_data})
   except (ValueError, ImportError) as e:
+    report_refused(ctx, command_id, command_data, str(e))
     raise click.ClickException(str(e))
   from .signals import interrupted_by_sigterm
   # stopping the batch sends SIGTERM: the search says it was interrupted rather than stay "running"
   with interrupted_by_sigterm():
     tuning.run()
+
+
+def report_refused(ctx, command_id: str, command_data: dict[str, Any], error: str) -> None:
+  """
+  The search won't start: a mistake in its configuration, a package it needs that isn't installed here... Who started it from QA-Board isn't
+  watching: the batch's page says why (`failed` of its command: backend/api/batch.py). In a terminal, people read it there.
+  """
+  if 'QA_BATCH_COMMAND_ID' not in os.environ or ctx.obj.get('offline') or ctx.obj.get('dryrun'):
+    return
+  failed = {"reason": "refused", "error": error, "at": datetime.datetime.now(datetime.UTC).replace(tzinfo=None).isoformat() + 'Z'}
+  try:
+    notify_qa_database(object_type='batch', command={command_id: {**command_data, "failed": failed}}, **ctx.obj)
+  except Exception as e:
+    ui.warning(f"Could not tell QA-Board why the search didn't start: {e}")
 
 
 class Tuning:
@@ -147,6 +162,7 @@ class Tuning:
     from .tuning.config import check_config, parse_options, read_yaml
     from .tuning.history import FILENAME, History
     from .tuning.report import Progress
+    from .tuning.samplers import check_solver
     from .tuning.search import Search
     from .tuning.space import ConfigError
     self.ctx, self.optim_dir, self.command, self.stopped = ctx, optim_dir, command or {}, False
@@ -157,6 +173,8 @@ class Tuning:
     if errors := check_config(self.config):
       raise ConfigError(*errors)
     self.options = options = parse_options(self.config)
+    # before what takes time (asking the project about its parameters), or removes the previous search (`resume: false`)
+    check_solver(options['solver'], options['pareto'])
     if parallel_sampling:
       options['parallel_sampling'] = parallel_sampling
     self.space = self._read_space()

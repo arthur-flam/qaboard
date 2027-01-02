@@ -5,6 +5,8 @@ Optuna's samplers, behind the same questions as ours (bayesian.py): given the ev
 Its study is made again from the history each time: resuming, ranges that changed and several evaluations at once need nothing more. Samplers
 that keep a state of their own (CMA-ES, people's) have one study for the whole process (`LIVE`); after a restart, they only know the results.
 
+Optuna is optional (the extra `optuna`): import it in the functions that use it, once `check_installed` said it's here.
+
 What we say to Optuna that it doesn't do by itself:
 - The first evaluations are ours (bayesian.py): the current values, then points that cover the ranges, half of them around the best.
 - Parameters set that crash count as the worst result so far: Optuna ignores failed trials, and would try them again.
@@ -29,16 +31,42 @@ LIVE = ('optuna-cmaes',)
 RETRIES = 8
 
 
+INSTALL = 'pip install "qaboard[optuna]"'
+MIN_VERSION = 5
+
+
 def check_installed(solver: dict[str, Any], pareto: bool = False) -> None:
-  """Raises ConfigError, before anything runs, when the sampler can't work here"""
+  """
+  Raises ConfigError, before anything runs, when the sampler can't work here. People who start searches from the web app read it there, maybe
+  without knowing where the search ran: it says what to install, in which Python, and what works without it.
+  """
+  import sys
+  from importlib.util import find_spec
   sampler = solver['sampler']
-  import importlib.util
-  needs = {'optuna-gp': ('torch', "`pip install torch`, or `--index-url https://download.pytorch.org/whl/cpu` for a smaller one without GPU"), 'optuna-cmaes': ('cmaes', "`pip install cmaes`")}
-  if 'instance' not in solver and sampler in needs and importlib.util.find_spec(needs[sampler][0]) is None:
-    package, how = needs[sampler]
-    raise ConfigError(f"`solver.sampler: {sampler}` needs the package `{package}`: {how}. Or use `sampler: auto`.")
+  missing, how = None, f"`{INSTALL}`"
+  if find_spec('optuna') is None:
+    missing = "Optuna, an optional package that isn't installed"
+  elif (installed := _version()) and int(installed.split('.')[0]) < MIN_VERSION:
+    missing = f"Optuna {MIN_VERSION} or later, and {installed} is installed"
+  elif 'instance' in solver:
+    pass
+  elif sampler == 'optuna-cmaes' and find_spec('cmaes') is None:
+    missing = "`cmaes`, an optional package that isn't installed"
+  elif sampler == 'optuna-gp' and find_spec('torch') is None:
+    missing, how = "PyTorch, that isn't installed", "`pip install torch` (add `--index-url https://download.pytorch.org/whl/cpu` for the smaller one, without GPU)"
+  if missing:
+    raise ConfigError(f"`solver.sampler: {sampler}` needs {missing} where this search runs, in the environment of `{sys.executable}`. Install it there: {how}. "
+                      "Or use what we recommend, which needs nothing more: `sampler: auto`, in the web app \"Learn from each evaluation\".")
   if sampler == 'optuna-cmaes' and pareto:
     raise ConfigError("`solver.sampler: optuna-cmaes` has a single objective: it can't explore trade-offs (`pareto: true`). Use `sampler: auto`.")
+
+
+def _version() -> str | None:
+  from importlib.metadata import PackageNotFoundError, version
+  try:
+    return version('optuna')
+  except PackageNotFoundError:
+    return None
 
 
 def _in_range(knob: Knob) -> bool:

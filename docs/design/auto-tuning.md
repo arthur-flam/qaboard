@@ -162,7 +162,7 @@ limits, runs that crash). Mean share of what there was to win from the current v
   `optuna_backend.py` tells crashes as the worst result so far. Ours still avoided them better (regret .00, against .03 to .06).
 - No difference was found with 10% of noise. At 10 parameters, TPE may be better (12 runs: a hint). Ax was better than both at 30 evaluations on 5 problems: worth a look.
 
-**So `auto` is ours, and Optuna is a choice.** `qa` is installed in each project's environment, where PyTorch is 800 MB: Optuna's GP can't be the default. TPE, its sampler without
+**So `auto` is ours, and Optuna is a choice, in an extra** (`qaboard[optuna]`). `qa` is installed in each project's environment, where PyTorch is 800 MB: Optuna's GP can't be the default. TPE, its sampler without
 PyTorch, is behind with limits (regret .43 against .04, .22 against .01) and crashes. The price is 700 lines to maintain. If PyTorch stops being a problem, `AUTO = 'optuna-gp'`
 in `config.py` with our first points is as good: only `explain()` would still need our model.
 
@@ -190,7 +190,8 @@ On 4 noisy problems, 30 evaluations: the best as measured announced a gain of .6
 - The last evaluation may make the model prefer values whose runs are gone: we keep the last best we reported, its runs are those people see.
 
 ## Not built: dropping a bad evaluation partway
-An evaluation of 40 tests is often lost after 10. To decide: is it worth it, as an option (`drop_bad: true`)?
+An evaluation of 40 tests is often lost after 10. Decided: not worth it. Few evaluations run at a time, and ending the whole search early
+(`early_stopping`) is enough. If that changes, what we worked out:
 - **Nobody has to say "it was bad"**: `qa optimize` reads runs' metrics as they end, and compares them with the best evaluation's *on the same
   tests*. That difference says far more than an average would, as tests differ more from each other than evaluations do.
 - **When**: after a third of the tests and at least 3, when even the best the remaining tests ever gave wouldn't make it the new best. And at once when
@@ -210,6 +211,9 @@ An evaluation of 40 tests is often lost after 10. To decide: is it worth it, as 
 - The first report says `starts_over: true` when the search has no history: the server deletes what another search left in the batch.
 - The server answers `stopped: true` when someone stopped it from the web app: it may run where the server can't stop it. We ask for the email there too.
 - A search that says nothing for an hour, without any pending run, failed: killed, or its machine died. If it reports again, it runs again.
+- A search that refuses to start (its configuration, or a package like Optuna that isn't installed where it runs, which only it can know) says why
+  when QA-Board started it: `failed: {reason: 'refused', error}` with its command (`report_refused` in `qaboard/optimize.py`), shown on the
+  batch's page and in the email asked for its end. The batch's previous search stays as it was.
 - Evaluations without any result (the server refuses us, the disk is full) teach the model nothing, and 5 in a row end the search.
 
 ## What the web app gets

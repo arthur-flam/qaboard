@@ -1085,3 +1085,13 @@ def test_start_a_batch_from_an_api_client(dummy_app, tmp_path, monkeypatch):
     assert event.meta["parameters_sha256"] == hashlib.sha256(event.meta["parameters"].encode()).hexdigest()
     assert "parameters_truncated" not in event.meta
     assert "export QABOARD_TUNING=true" in started["script"]
+
+    # it refused to start, and said why: like an error of the form, not the shell's logs
+    def refuses(script, log_dir, command_id, ci_commit, token=None):
+        batch.data = {"commands": {command_id: {"failed": {"reason": "refused", "error": "needs Optuna\nand this"}}}}
+        return {"status": "failed", "exit_code": 1}
+    monkeypatch.setattr(tuning, "_dispatch_local", refuses)
+    with dummy_app.test_request_context("/api/v1/commit/abcdef/batch", method="POST", query_string={"project": "repo/sub"}, json=request):
+        flask.g.user = {"user_name": "alice"}
+        response, status = tuning.start_tuning("abcdef")
+    assert status == 400 and response.get_json()["errors"] == ["needs Optuna", "and this"]

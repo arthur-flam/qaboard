@@ -7,7 +7,8 @@ import { useAgents, waitText } from "../../batches/agents";
 import { updateSelected } from "../../routing/selection";
 import { withCode } from "./LsfReport";
 import { lsfHint, lsfKilled, lsfReason } from "./lsf";
-import { batchSubmissions, is_final, useSubmissionStatus, whereItRuns } from "./submissions";
+import { usePrefsStore } from "../../stores/prefs";
+import { batchSubmissions, is_final, refusalOf, useSubmissionStatus, whereItRuns } from "./submissions";
 import { Callout } from "../headings";
 import { toRelative, formatDateTime } from '../../utils/dates';
 
@@ -61,11 +62,30 @@ const AgentWait = ({ project }) => {
     : <> If no agent asks for work for {waitText(wait_minutes)}, it expires.</>
 }
 
+// A search that `qa optimize` refused to start: all it says, and the way back to what was asked
+const RefusedSearch = ({ project, submission, refusal, children }) => {
+  const updateTuning = usePrefsStore(state => state.updateTuning)
+  const change = async () => {
+    // (the form's code is only downloaded with it)
+    const { form_from_request } = await import('../tuning/history')
+    updateTuning(project, form_from_request(submission.request).form)
+    updateSelected({ selected_views: ['tuning'] })
+  }
+  return <Callout intent={Intent.DANGER} icon="error" title="The search didn't start" data-testid="search-refused">
+    {refusal.split('\n').filter(Boolean).map((line, index) => <p key={index} style={{ overflowWrap: 'anywhere' }}>{withCode(line)}</p>)}
+    {children}
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      {!!submission.request && <Button size="small" icon="edit" text="Change its settings…" onClick={change}/>}
+      <Button size="small" icon="console" text="Show the logs" onClick={() => updateSelected({ selected_views: ['logs'] })}/>
+    </div>
+  </Callout>
+}
+
 /**
  * Tells users how the batch they started from QA-Board is doing, when they can't see it from its runs:
  * `qa batch` is waiting for LSF, running, failed, or didn't start any run.
  */
-const LatestSubmissionCallout = ({ project, submission, has_runs, onFinished }) => {
+const LatestSubmissionCallout = ({ project, submission, refusal, has_runs, onFinished }) => {
   const status = useSubmissionStatus(submission)
   const previous = useRef(status.state)
   useEffect(() => {
@@ -84,11 +104,14 @@ const LatestSubmissionCallout = ({ project, submission, has_runs, onFinished }) 
   const when = <Tooltip content={absolute(submission.created_at)}>{relative(submission.created_at)}</Tooltip>
   const job = whereItRuns(submission)
 
+  const started = <p className={Classes.TEXT_MUTED}>Started {when}{submission.user ? ` by ${submission.user}` : ''}{job ? ` · ${job}` : ''}</p>
+  if (refusal)
+    return <RefusedSearch project={project} submission={submission} refusal={refusal}>{started}</RefusedSearch>
   if (status.state === 'failed')
     return <Callout intent={Intent.DANGER} icon="error" title="The batch you started from QA-Board failed">
       <p>{withCode(failureSummary(submission, status))}</p>
       {!!status.last_error && <p><LastError>{status.last_error}</LastError></p>}
-      <p className={Classes.TEXT_MUTED}>Started {when}{submission.user ? ` by ${submission.user}` : ''}{job ? ` · ${job}` : ''}</p>
+      {started}
       {show_logs}
     </Callout>
   if (has_runs)
@@ -130,5 +153,5 @@ const LatestSubmissionCallout = ({ project, submission, has_runs, onFinished }) 
 export const SubmissionCallout = ({ project, batch, has_runs, onFinished }) => {
   const [latest] = batchSubmissions(batch)
   if (!latest) return null
-  return <LatestSubmissionCallout key={latest.id} project={project} submission={latest} has_runs={has_runs} onFinished={onFinished} />
+  return <LatestSubmissionCallout key={latest.id} project={project} submission={latest} refusal={refusalOf(batch, latest)} has_runs={has_runs} onFinished={onFinished} />
 }

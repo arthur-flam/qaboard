@@ -46,6 +46,10 @@ def qa(team, client, storage):
       assert response.status_code == 200, response.get_json()
       return response.get_json()
 
+    def refuses(self, command, label='tune'):
+      response = client.post('/api/v1/batch/', headers=headers, json={"project": PROJECT, "git_commit_sha": SHA, "batch_label": label, "command": command})
+      assert response.status_code == 200, response.get_json()
+
     def evaluation(self, n, label='tune', failed=False, is_best=False, tuning=None, params=None):
       """One evaluation: its batch's runs, then what it gives, then the experiment's batch"""
       self.run(f"{label}-eval{n}", is_failed=failed)
@@ -157,6 +161,28 @@ def test_an_email_when_the_search_ends(qa, sent):
   assert "Evaluations: 3" in text and "Failed: 1" in text and "threshold=2" in text
   qa.says(iteration=3, optimization_status='done')
   assert len(sent) == 1
+
+
+def test_a_search_that_refuses_to_start_says_why(qa, sent):
+  ask = lambda id: {id: {"user": "bob", "notify": {"channel": "email"}}}  # noqa: E731
+  qa.says(optimization_status='running', command=ask('c1'))
+  qa.evaluation(1, is_best=True)
+  qa.says(iteration=1, optimization_status='done')
+  # asked again, with what isn't installed there: the web app asked for an email at its end
+  qa.says(iteration=1, command=ask('c2'), optimization_status='done')
+  sent.clear()
+  from backend.database import db_session
+  from backend.models import BatchNotification
+  db_session.query(BatchNotification).filter(BatchNotification.command_id == 'c2').update({'status': 'waiting'})
+  db_session.commit()
+  error = '`solver.sampler: optuna` needs Optuna. Install it: `pip install "qaboard[optuna]"`'
+  qa.refuses(command={"c2": {"argv": ["qa", "optimize"], "failed": {"reason": "refused", "error": error}}})
+  data = batch_of().data
+  assert data['commands']['c2']['failed'] == {"reason": "refused", "error": error}
+  # the previous search is still there, with its results
+  assert data['optimization_status'] == 'done' and data['best_iter'] == 1
+  (_, subject, text), = sent
+  assert 'failed' in subject and 'qaboard[optuna]' in text
 
 
 def test_a_search_nobody_hears_of_is_over(qa, sent):

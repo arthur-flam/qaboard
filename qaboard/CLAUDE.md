@@ -29,7 +29,7 @@ shims. Their `__init__.py` say what each module does. The rest is flat: one modu
   import. A command in its own module is added with `qa.add_lazy_command` (`qa.py`), and what's slow (requests, yaml,
   asyncio, importlib.metadata) is imported in the functions that use it. Find what costs with `python -X importtime -m qaboard <command>`.
   Read YAML with `yaml_files.safe_load` (libyaml), entry points with `site_config.site_entry_points`.
-- Optional dependencies (celery, dask, kubernetes, mlflow, mcp) are extras: import them where they're used, and code must
+- Optional dependencies (celery, dask, kubernetes, mlflow, mcp, optuna...) are extras: import them where they're used, and code must
   work without them. CI's Python 3.14 job installs them all, 3.11 none.
 - Projects import these from their own code, so they import only the standard library (`TestIsolation` in each test file):
   `benchmarks.py` (+ `.metrics`), `flamegraphs.py`, `series.py`, `media.py` (+ numpy/PIL when the values are theirs),

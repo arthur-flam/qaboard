@@ -55,11 +55,13 @@ const limit_over_options = [
   { value: 'median', label: 'in the median run' },
 ];
 
+// Optuna is an optional package of `qa`. Only the search knows if it's installed where it runs: else it refuses to start, and says what to do
+const needs_optuna = <>Optional: where the search runs, it needs <code>pip install "qaboard[optuna]"</code></>;
 const sampler_options = [
   { value: 'auto', same: 'gp', label: 'Learn from each evaluation (recommended)', description: 'A model of the metrics (Gaussian processes) says which values to try next.' },
-  { value: 'optuna', same: 'optuna-tpe', label: 'Optuna', description: "Optuna's usual sampler, TPE: a well-known library, and another way to learn from the evaluations." },
-  { value: 'optuna-gp', label: 'Optuna: Gaussian processes', description: 'Needs the package torch where the search runs.' },
-  { value: 'optuna-cmaes', label: 'Optuna: CMA-ES', description: 'For many numbers and hundreds of evaluations. It leaves choices to chance, has a single score, and needs the package cmaes where the search runs.' },
+  { value: 'optuna', same: 'optuna-tpe', label: 'Optuna', description: <>A well-known library, with its usual sampler, TPE. {needs_optuna}.</> },
+  { value: 'optuna-gp', label: 'Optuna: Gaussian processes', description: <>{needs_optuna} and <code>pip install torch</code>.</> },
+  { value: 'optuna-cmaes', label: 'Optuna: CMA-ES', description: <>For many numbers and hundreds of evaluations. It leaves choices to chance, and has a single score. {needs_optuna}.</> },
   { value: 'random', label: 'Random search', description: "Doesn't learn: to compare with." },
 ];
 

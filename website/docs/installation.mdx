@@ -51,6 +51,31 @@ cluster's nodes.
 
 Next, [add QA-Board to your project](/docs/project-init) with `qa init`.
 
+## Optional packages {/* #extras */}
+`pip install qaboard` is enough to run batches, compare results and [tune parameters](/docs/auto-optimization). A few features need
+more packages. Install them by name when you use the feature, in the same environment as `qa`:
+
+```bash
+pip install "qaboard[optuna]"          # several: "qaboard[optuna,mcp]"
+uv add "qaboard[optuna]"               # or, in a uv project
+```
+
+| Install | To |
+|---|---|
+| `qaboard[kubernetes]` | [Run batches on Kubernetes](/docs/kubernetes-runner) |
+| `qaboard[dask]` | [Run batches with Dask](/docs/dask-integration), on Slurm, PBS, SGE, LSF... |
+| `qaboard[dask-kubernetes]` | The same, with Dask workers [on Kubernetes](/docs/dask-integration) |
+| `qaboard[celery]` | [Run batches on Celery workers](/docs/celery-integration) |
+| `qaboard[optuna]` | Search for parameters with [Optuna's samplers](/docs/auto-optimization#optuna), instead of QA-Board's own |
+| `qaboard[mcp]` | [Connect coding agents and chat clients](/docs/mcp) with `qa mcp` |
+| `qaboard[mlflow]` | [Keep your MLflow code](/docs/from-mlflow), and have it log to QA-Board |
+| `qaboard[recordings]` | [Read robots' recordings](/docs/robot-recordings): MCAP files and ROS bags |
+| `qaboard[coco]` | Compute [COCO's AP and recall](/docs/scoring#coco) for object detection |
+
+Install them where the code runs: for a batch or a search started from the web app, that's your project's environment on the
+[agent, the cluster or the server](/docs/tuning-from-the-webapp) that runs it, not your computer. [`qa doctor`](/docs/doctor) tells when your
+runner misses one.
+
 ## Your organization's site package {/* #with-your-organizations-site-package */}
 Your organization may publish a *site package*: a small Python package that configures `qa` for its server. It sets
 the server's address and other defaults, so you don't need the environment variables below. Install it next to

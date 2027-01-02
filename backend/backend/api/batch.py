@@ -235,18 +235,21 @@ def merge_commands(commands, command):
   return merged
 
 
-# Why `qa batch` says it can't go on (qaboard/disk_full.py), and how much of what it says we keep
-FAILURE_REASONS = ('disk_full',)
+# Why `qa batch` says it can't go on (disk_full: qaboard/disk_full.py), or `qa optimize` that it won't start (refused: qaboard/optimize.py,
+# for searches started from QA-Board), and how much of what it says we keep. The web app shows why it was refused (SubmissionCallout.jsx)
+FAILURE_REASONS = ('disk_full', 'refused')
 MAX_FAILURE_TEXT = 500
+MAX_REFUSAL = 4000
 
 
 def clean_failure(failed):
   """The `failed` of a command, as we store and email it, or None if it isn't one we know"""
   if not isinstance(failed, dict) or failed.get('reason') not in FAILURE_REASONS:
     return None
+  longest = MAX_REFUSAL if failed['reason'] == 'refused' else MAX_FAILURE_TEXT
   return {
     "reason": failed['reason'],
-    **{key: str(failed[key])[:MAX_FAILURE_TEXT] for key in ('errno', 'error', 'path', 'at') if isinstance(failed.get(key), (str, int)) and failed.get(key) != ''},
+    **{key: str(failed[key])[:longest] for key in ('errno', 'error', 'path', 'at') if isinstance(failed.get(key), (str, int)) and failed.get(key) != ''},
   }
 
 
@@ -280,6 +283,10 @@ def failure_notification(data, command, ci_commit, batch, submitted_by=None):
     flag_modified(batch, "data")
     db_session.add(batch)
     db_session.commit()
+    if failure['reason'] == 'refused':
+      # the email asked for the end of the search says why it didn't start
+      on_tuning_ended(db_session, batch, never_started=failure.get('error') or "its configuration was refused", command_id=str(command_id))
+      return None
     notify = command_data.get('notify')
     if not isinstance(notify, dict) or notify.get('channel') != 'email':
       return None

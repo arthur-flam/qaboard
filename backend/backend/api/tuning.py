@@ -1607,6 +1607,9 @@ def start_tuning(hexsha):
 
     if submission["status"] == "failed":
         cancel_batch_notification(db_session, command_id, "The batch failed to start")
+        # `qa optimize` refused it, and says what to change: the form shows it like its own checks
+        if refused := tuning_experiments.refusal(batch, command_id):
+            return jsonify({"error": refused, "errors": refused.splitlines(), "cmd": runner, "submission": submission}), 400
         # what `qa batch` wrote, and why it waited (e.g. its Kubernetes pod was pending)
         error_log = startup_logs(log_dir) or submission.get("error", "Failed to start batch")
         return jsonify({"error": error_log, "cmd": runner, "submission": submission}), 500

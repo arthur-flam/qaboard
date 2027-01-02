@@ -120,6 +120,12 @@ def delete_results(session, batch) -> None:
   session.commit()
 
 
+def refusal(batch, command_id: str) -> Optional[str]:
+  """Why the `qa optimize` QA-Board started with this id said that it won't start (its `failed`: api/batch.py)"""
+  failed = (((batch.data or {}).get('commands') or {}).get(command_id) or {}).get('failed')
+  return failed.get('error') if isinstance(failed, dict) and failed.get('reason') == 'refused' else None
+
+
 def is_running(batch) -> bool:
   return bool(batch is not None and (batch.data or {}).get('optimization_status') == RUNNING)
 

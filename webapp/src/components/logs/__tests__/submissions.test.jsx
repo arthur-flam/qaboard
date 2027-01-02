@@ -8,6 +8,7 @@ import { batchSubmissions, isStarting, is_final, lastErrorLine, parseExitMarker,
 import { waitingHint } from '../BatchSubmissions';
 import { SubmissionCallout, failureSummary } from '../SubmissionCallout';
 import { parseLsfReport } from '../lsf';
+import { usePrefsStore } from '../../../stores/prefs';
 import { renderWithProviders } from '../../../test-utils';
 
 
@@ -175,6 +176,27 @@ describe('SubmissionCallout', () => {
     expect(window.location.pathname).toBe('/p/commit/abc')
     expect(new URLSearchParams(window.location.search).getAll('selected_views')).toEqual(['logs'])
     expect(new URLSearchParams(window.location.search).get('batch')).toBe('nightly')
+  })
+
+  it('says in full why a search refused to start, and brings back its settings', async () => {
+    window.history.replaceState(null, '', '/acme/app/commit/abc?batch=tune')
+    const yaml = 'objective: {psnr: max}\nsolver: {sampler: optuna}\n'
+    const submission = {
+      id: 'a', created_at: '2026-10-05T10:00:00Z', user: 'roee', runner: 'agent', status: 'failed', error: 'It exited with code 1.',
+      request: { batch_label: 'tune', selected_group: ['images'], tuning_search: { search_type: 'optimize', parameter_search: yaml } },
+    }
+    const error = '`solver.sampler: optuna` needs Optuna. Install it there: `pip install "qaboard[optuna]"`.\nAnother problem.'
+    const batch = { data: { submissions: { a: submission }, commands: { a: { failed: { reason: 'refused', error } } } } }
+    // (the runs are those of the batch's previous search)
+    renderWithProviders(<SubmissionCallout project="acme/app" batch={batch} has_runs={true} />)
+    const callout = screen.getByTestId('search-refused')
+    expect(callout).toHaveTextContent("The search didn't start")
+    expect(screen.getByText('pip install "qaboard[optuna]"').tagName).toBe('CODE')
+    expect(callout).toHaveTextContent('Another problem.')
+    expect(callout).not.toHaveTextContent('exited with code')
+    fireEvent.click(screen.getByText('Change its settings…'))
+    await waitFor(() => expect(new URLSearchParams(window.location.search).getAll('selected_views')).toEqual(['tuning']))
+    expect(usePrefsStore.getState().tuning['acme/app']).toMatchObject({ search_type: 'optimize', parameter_search_auto: yaml, experiment_name: 'tune' })
   })
 
   it('says nothing when runs show the batch is fine', () => {

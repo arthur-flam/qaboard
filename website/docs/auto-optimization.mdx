@@ -301,21 +301,32 @@ to `patience`, which often stops too soon: 10 evaluations without improvement ar
 solver:
   seed: 101             # other values explore differently
   n_startup_trials: 8   # how many evaluations explore first
-  sampler: optuna       # instead of auto
+  sampler: auto         # or one of those below
 ```
 
-### Use Optuna {/* #optuna */}
-[Optuna](https://optuna.org) comes with `qa`: choose it if your team knows it, or to compare. Everything else works the
-same: limits, trade-offs, curves, continuing a search, and what **Tuning analysis** shows.
+### Use Optuna (optional) {/* #optuna */}
+You don't need [Optuna](https://optuna.org): `auto` is QA-Board's own search, and comes with `qa`. Choose Optuna if your team knows it,
+or to compare. Everything else works the same: limits, trade-offs, curves, continuing a search, and what **Tuning analysis** shows.
 
-| `solver.sampler` | How values are picked |
-|---|---|
-| `auto` | What we recommend. |
-| `gp` | QA-Board's own search, described above. |
-| `optuna` | Optuna's TPE, its usual choice. `optuna-tpe` is the same. |
-| `optuna-gp` | Optuna's Gaussian processes. Needs `pip install torch`. |
-| `optuna-cmaes` | CMA-ES, for many numbers and hundreds of evaluations. It leaves options to chance, and can't do `pareto`. Needs `pip install cmaes`. |
-| `random` | No model. Only useful to compare with. |
+Optuna is an [optional package](/docs/installation#extras). Install it in the environment the search runs in:
+
+```bash
+pip install "qaboard[optuna]"
+```
+
+| `solver.sampler` | How values are picked | Needs |
+|---|---|---|
+| `auto` | What we recommend: today, `gp`. | |
+| `gp` | QA-Board's own search, described above. | |
+| `optuna` | Optuna's TPE, its usual choice. `optuna-tpe` is the same. | `qaboard[optuna]` |
+| `optuna-gp` | Optuna's Gaussian processes. | `qaboard[optuna]` and `pip install torch` |
+| `optuna-cmaes` | CMA-ES, for many numbers and hundreds of evaluations. It leaves options to chance, and can't do `pareto`. | `qaboard[optuna]` |
+| `random` | No model. Only useful to compare with. | |
+
+If something is missing, the search stops before it runs anything, and says what to install and in which Python. Started from the web app,
+it says so on the batch's page: install it on the [agent, the cluster or the server](/docs/tuning-from-the-webapp) that ran it, or
+click **Change its settings…** and pick **Learn from each evaluation**. If you configure an agent's environment with each commit,
+add `qaboard[optuna]` to your project's dependencies. QA-Board's own server image has it.
 
 From Python, give any sampler: one of Optuna's with your own settings, one from [OptunaHub](https://hub.optuna.org), or yours:
 

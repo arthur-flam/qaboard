@@ -123,6 +123,12 @@ class TestNginxTwice(unittest.TestCase):
   # what each deployment has of its own: where the services are, and its names
   OWN = re.compile(r'(proxy_pass|resolver|listen|server_name|set \$qaboard_mcp|proxy_set_header Host) ')
 
+  def test_the_docs_list_the_optional_packages(self):
+    import tomllib
+    extras = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))['project']['optional-dependencies']
+    listed = re.findall(r'^\| `qaboard\[([a-z-]+)\]` \|', (ROOT / 'website/docs/installation.mdx').read_text(encoding='utf-8'), re.MULTILINE)
+    self.assertEqual(sorted(listed), sorted(set(extras) - {'dev'}), "website/docs/installation.mdx, \"Optional packages\": a row for each extra")
+
   def test_the_charts_server_is_docker_composes(self):
     snippets = ROOT / 'services' / 'nginx' / 'snippets'
     compose, chart = (nginx_locations((ROOT / file).read_text(), snippets) for file in ('services/nginx/conf.d/qaboard.conf', 'charts/qaboard/files/qaboard.conf'))

@@ -4,10 +4,14 @@ tests/scripts/bench_tuning.py
 """
 import importlib.util
 import json
+import sys
 import unittest
 from unittest import mock
 
-import optuna
+try:
+  import optuna
+except ImportError:
+  optuna = None
 
 from qaboard.tuning.bayesian import Evaluation
 from qaboard.tuning.config import SAMPLERS, parse_solver
@@ -32,6 +36,38 @@ def solver(name, **more):
   return parse_solver({'sampler': name, 'seed': 1, **more})
 
 
+class TestWithoutOptuna(unittest.TestCase):
+  """Optuna is an extra: what's missing is said before anything runs, with what to do"""
+  def refused(self, name, installed=(), version='5.0.0', **more):
+    with mock.patch('importlib.util.find_spec', side_effect=lambda package: package in installed or None), \
+         mock.patch('qaboard.tuning.optuna_backend._version', return_value=version), self.assertRaises(ConfigError) as context:
+      check_solver(parse_solver({'sampler': name}), **more)
+    return str(context.exception)
+
+  def test_what_is_missing_and_what_to_do(self):
+    for name, installed, *expected in (
+      ('optuna', (), 'needs Optuna', 'pip install "qaboard[optuna]"'),
+      ('optuna-gp', (), 'needs Optuna', 'pip install "qaboard[optuna]"'),
+      ('optuna-gp', ('optuna',), 'needs PyTorch', 'pip install torch'),
+      ('optuna-cmaes', ('optuna',), 'needs `cmaes`', 'pip install "qaboard[optuna]"'),
+    ):
+      with self.subTest(name, installed=installed):
+        message = self.refused(name, installed)
+        for text in (f'`solver.sampler: {name}`', *expected, sys.executable, '`sampler: auto`'):
+          self.assertIn(text, message)
+    self.assertIn('4.5.0 is installed', self.refused('optuna', ('optuna',), version='4.5.0'))
+
+  def test_trade_offs(self):
+    self.assertIn('trade-offs', self.refused('optuna-cmaes', ('optuna', 'cmaes'), pareto=True))
+
+  def test_ours_do_without(self):
+    with mock.patch.dict(sys.modules, {'optuna': None}), mock.patch('importlib.util.find_spec', return_value=None):
+      for name in ('auto', 'gp', 'random'):
+        check_solver(solver(name))
+        self.assertIsNotNone(suggest(solver(name), KNOBS, [Evaluation(CURRENT, [1.0])] * 12, []))
+
+
+@unittest.skipUnless(optuna, "needs qaboard[optuna]")
 class TestSamplers(unittest.TestCase):
   def each(self, names=NAMES):
     for name in names:
@@ -120,15 +156,6 @@ class TestSamplers(unittest.TestCase):
         self.assertEqual(len(done), 6)
         if name != 'random':  # noisy: nothing is near a choice, trying it again says more
           self.assertIsNotNone(suggest(solver(name), few, done, [], noisy=True))
-
-  def test_what_is_missing_is_said_first(self):
-    for name, package in (('optuna-gp', 'torch'), ('optuna-cmaes', 'cmaes')):
-      with mock.patch('importlib.util.find_spec', return_value=None), self.assertRaises(ConfigError) as context:
-        check_solver(solver(name))
-      self.assertIn(f"`{package}`", str(context.exception))
-    with self.assertRaises(ConfigError) as context:
-      check_solver(solver('optuna-cmaes'), pareto=True)
-    self.assertIn('trade-offs', str(context.exception))
 
   def test_a_sampler_of_ones_own(self):
     settings = solver(sampler := optuna.samplers.RandomSampler(seed=2))

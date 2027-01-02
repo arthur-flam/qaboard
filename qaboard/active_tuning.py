@@ -218,6 +218,7 @@ def tune(evaluate: Callable[[dict[str, Any]], Any], *, experiment: str, objectiv
   from .tuning.config import check_config, parse_options, parse_solver
   from .tuning.history import History
   from .tuning.report import Progress, evaluation_line, plan_lines, result_lines
+  from .tuning.samplers import check_solver
   from .tuning.search import Report, Search, SearchError
   from .tuning.space import parse_space
 
@@ -238,6 +239,8 @@ def tune(evaluate: Callable[[dict[str, Any]], Any], *, experiment: str, objectiv
   options = parse_options(config)
   if own_sampler:
     options['solver'] = parse_solver(own_sampler)
+  # before `resume=False` removes the previous search
+  check_solver(options['solver'], bool(pareto))
   space = parse_space(config['search_space'])
   current = space.baseline_knobs()
   options['baseline'] = current is not None

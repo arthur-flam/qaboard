@@ -3276,7 +3276,6 @@ dependencies = [
     { name = "joblib" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "optuna" },
     { name = "pillow" },
     { name = "psutil" },
     { name = "pyyaml" },
@@ -3304,7 +3303,6 @@ dask-kubernetes = [
     { name = "distributed" },
 ]
 dev = [
-    { name = "cmaes" },
     { name = "green" },
     { name = "jsonschema" },
     { name = "pycocotools" },
@@ -3322,6 +3320,10 @@ mcp = [
 mlflow = [
     { name = "mlflow-skinny" },
 ]
+optuna = [
+    { name = "cmaes" },
+    { name = "optuna" },
+]
 recordings = [
     { name = "mcap" },
     { name = "mcap-protobuf-support" },
@@ -3332,7 +3334,7 @@ recordings = [
 requires-dist = [
     { name = "celery", marker = "extra == 'celery'", specifier = ">=5.3" },
     { name = "click", specifier = ">=8.2" },
-    { name = "cmaes", marker = "extra == 'dev'" },
+    { name = "cmaes", marker = "extra == 'optuna'" },
     { name = "dask-jobqueue", marker = "extra == 'dask'" },
     { name = "dask-kubernetes", marker = "extra == 'dask-kubernetes'" },
     { name = "distributed", marker = "extra == 'dask'" },
@@ -3346,7 +3348,7 @@ requires-dist = [
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3" },
     { name = "mlflow-skinny", marker = "extra == 'mlflow'", specifier = ">=2.10" },
     { name = "numpy" },
-    { name = "optuna", specifier = ">=5" },
+    { name = "optuna", marker = "extra == 'optuna'", specifier = ">=5" },
     { name = "pillow" },
     { name = "psutil" },
     { name = "pycocotools", marker = "extra == 'coco'", specifier = ">=2.0.8" },
@@ -3363,7 +3365,7 @@ requires-dist = [
     { name = "types-pyyaml", marker = "extra == 'dev'" },
     { name = "types-requests", marker = "extra == 'dev'" },
 ]
-provides-extras = ["dev", "celery", "dask", "kubernetes", "dask-kubernetes", "mlflow", "mcp", "recordings", "coco"]
+provides-extras = ["dev", "celery", "dask", "kubernetes", "dask-kubernetes", "mlflow", "mcp", "recordings", "optuna", "coco"]
 
 [[package]]
 name = "referencing"

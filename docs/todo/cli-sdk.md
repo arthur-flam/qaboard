@@ -131,9 +131,6 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 
 ## To decide
 
-### Automated tuning
-- **Drop bad evaluations partway** (`drop_bad: true`): saves compute when a batch has many tests, `docs/design/auto-tuning.md`. [M, behaviour]
-
 ### Pipelines
 - **Make QA-Board's pipeline engine the default** (`pipelines.engine: builtin`, `qaboard/pipelines.py`). It's opt-in
   while projects that ran pipelines in their own `run()` (HW_ALG's wrapper) check it on their pipelines; their old

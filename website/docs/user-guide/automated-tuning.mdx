@@ -165,6 +165,9 @@ evaluations it already did:
 **Why does the search still try poor parameters near the end?** It keeps exploring a little, in case better values
 hide elsewhere. The best so far is what counts.
 
+**"The search didn't start"?** The message says why, e.g. a parameter your project doesn't have, or an optional package that isn't
+installed where the search runs, like [Optuna](/docs/auto-optimization#optuna). Click **Change its settings…** to fix what you asked, and start it again.
+
 **Does the same tuning find the same parameters twice?** With the same settings and seed (in **Advanced settings**),
 and one evaluation at a time, it tries the same parameters as long as the metrics are the same. Evaluations at the
 same time end in a different order each time, and runs that aren't deterministic give other metrics: then the search

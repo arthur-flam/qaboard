@@ -224,6 +224,17 @@ def test_failures_we_keep(batch_api):
   assert failure == {'reason': 'disk_full', 'errno': 'ENOSPC', 'error': 'x' * 500, 'path': '/storage/log.txt', 'at': '2026-12-15T10:00:00Z'}
 
 
+def test_a_search_that_refused_to_start(batch_api, monkeypatch):
+  """`qa optimize` says why to who started it from QA-Board: kept with its command, and in the email asked for its end"""
+  ended = MagicMock()
+  monkeypatch.setattr(batch_api, 'on_tuning_ended', ended)
+  error = '`solver.sampler: optuna` needs Optuna\n' + 'x' * 1000
+  batch = MagicMock(data={'commands': {'c1': {'argv': ['qa', 'optimize']}}})
+  assert batch_api.failure_notification({'batch_label': 'sweep'}, {'c1': {'failed': {'reason': 'refused', 'error': error}}}, None, batch) is None
+  assert batch.data['commands']['c1']['failed'] == {'reason': 'refused', 'error': error}
+  assert ended.call_args.args[1] is batch and ended.call_args.kwargs == {'never_started': error, 'command_id': 'c1'}
+
+
 def test_qa_batch_out_of_disk_space(batch_api, monkeypatch):
   """`qa batch` ran out of disk space where nobody watched it (qaboard/disk_full.py): who started it gets an email now"""
   calls = []

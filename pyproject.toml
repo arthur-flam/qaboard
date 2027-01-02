@@ -28,9 +28,7 @@ dependencies = [
     "pyyaml",
     "requests",
     "rich>=13",
-    # automated tuning: with `solver.sampler: optuna*` (tuning/optuna_backend.py)
-    "optuna>=5",
-    # and with ours (tuning/bayesian.py)
+    # automated tuning (tuning/bayesian.py)
     "numpy",
     "scipy",
     "threadpoolctl",  # its small matrices are slower with many threads, much slower on a busy machine
@@ -63,8 +61,6 @@ dev = [
     # rules and checks. .gitlab-ci.yml installs the same versions
     "ruff==0.17.6",
     "ty==1.0.0",
-    # tests/test_tuning_samplers.py: `solver.sampler: optuna-cmaes`
-    "cmaes",
     # stubs for ty: requests and PyYAML ship no types
     "types-PyYAML",
     "types-requests",
@@ -100,6 +96,12 @@ recordings = [
     "mcap>=1.2",
     "mcap-protobuf-support>=0.5",
     "rosbags>=0.11",
+]
+# Automated tuning with Optuna's samplers instead of ours: `solver.sampler: optuna*` (qaboard/tuning/optuna_backend.py). cmaes: for
+# `optuna-cmaes`. `optuna-gp` also needs PyTorch, that people install themselves: it's big, and comes in many builds
+optuna = [
+    "optuna>=5",
+    "cmaes",
 ]
 # coco_metrics(): AP and recall from COCO files (qaboard/scoring.py)
 coco = [
@@ -208,7 +210,7 @@ include = ["qaboard"]
 allowed-unresolved-imports = [
     "anyio.**", "billiard.**", "celery.**", "celeryconfig", "dask.**", "dask_jobqueue.**",
     "dask_kubernetes.**", "distributed.**", "faster_coco_eval.**", "git.**", "jsonschema.**", "kombu.**", "kubernetes.**",
-    "mcap.**", "mcap_protobuf.**", "mcp.**", "mcp_types", "mlflow.**", "pandas.**", "PIL.**", "pycocotools.**", "pydantic.**", "pynvml", "referencing.**", "rosbags.**",
+    "mcap.**", "mcap_protobuf.**", "mcp.**", "mcp_types", "mlflow.**", "optuna.**", "pandas.**", "PIL.**", "pycocotools.**", "pydantic.**", "pynvml", "referencing.**", "rosbags.**",
     "starlette.**", "torch.**", "uvicorn.**", "wandb.**",
 ]
 

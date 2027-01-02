@@ -449,7 +449,8 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
         const data = error.response?.data
         if (Array.isArray(data?.errors)) setSubmitCheck({ request, errors: data.errors, warnings: data.warnings ?? [] });
         toaster.show({
-          message: submission
+          // (`errors`: it was refused, the form says why too)
+          message: submission && !Array.isArray(data?.errors)
             ? `${experiment_name} failed to start. Its logs say why.`
             // 409: the artifacts are missing, maybe being recreated by the CI
             : isArtifactsError(error) ? errorMessage(error) : `Could not start ${experiment_name}: ${errorMessage(error)}`,

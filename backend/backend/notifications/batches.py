@@ -134,14 +134,16 @@ def on_run_ended(session, root_command_id):
     session.rollback()
 
 
-def on_tuning_ended(session, batch, never_started=None):
+def on_tuning_ended(session, batch, never_started=None, command_id=None):
   """
   The automated tuning of this batch ended, as its `optimization_status` says: sends the notifications that wait for it. None
   when it was interrupted: who stops a batch gets no email. `never_started`: why `qa optimize` ended before its search began.
+  `command_id`: only that `qa optimize`'s.
   """
   try:
     waiting = [id for id, in session.query(BatchNotification.id).filter(
-      BatchNotification.batch_id == batch.id, BatchNotification.status == 'waiting', BatchNotification.data['kind'].astext == TUNING)]
+      BatchNotification.batch_id == batch.id, BatchNotification.status == 'waiting', BatchNotification.data['kind'].astext == TUNING,
+      *([BatchNotification.command_id == command_id] if command_id else []))]
     interrupted = not never_started and (batch.data or {}).get('optimization_status') == 'interrupted'
     for notification_id in waiting:
       # only one process claims it, like in on_run_ended

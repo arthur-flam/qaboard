@@ -37,6 +37,13 @@ export function batchSubmissions(batch) {
 }
 
 
+// Why `qa optimize`, started from QA-Board, refused to start: its configuration is wrong, a package isn't installed where it runs...
+export const refusalOf = (batch, submission) => {
+  const failed = batch?.data?.commands?.[submission?.id]?.failed
+  return failed?.reason === 'refused' ? failed.error || 'Its configuration was refused.' : null
+}
+
+
 // After this long, a `qa batch` that didn't start probably never will (the backend's SUBMISSIONS_MAX_AGE, run_activity.py)
 export const STARTING_MAX_AGE = 3 * 24 * 60 * 60 * 1000
 
